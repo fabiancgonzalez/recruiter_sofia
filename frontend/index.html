@@ -410,6 +410,33 @@
   }
   .informe-item .meta { font-size: .8rem; color: var(--text-muted); }
   .informe-item .chips { margin-top: .4rem; display: flex; gap: .4rem; flex-wrap: wrap; }
+
+  /* Modal análisis */
+  .modal-overlay {
+    position: fixed;
+    inset: 0;
+    background: rgba(5, 3, 12, .72);
+    backdrop-filter: blur(4px);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    z-index: 300;
+    padding: 1rem;
+  }
+  .modal {
+    background: var(--bg-2);
+    border: 1px solid var(--border);
+    border-radius: 16px;
+    max-width: 760px;
+    width: 100%;
+    max-height: 85vh;
+    overflow: auto;
+    padding: 1.4rem 1.5rem;
+    box-shadow: var(--shadow);
+    animation: fadeIn .3s ease both;
+  }
+  .modal h3 { font-size: 1.05rem; margin-bottom: .8rem; color: var(--cian); overflow-wrap: anywhere; }
+  .modal pre { max-height: 55vh; }
   .chip {
     display: inline-block;
     padding: .2rem .7rem;
@@ -646,7 +673,7 @@ Rango: $1.800.000-$2.400.000 ARS brutos. Inglés intermedio deseable.</textarea>
         <div class="tabla-candidatos" role="region" aria-label="Candidatos para revisar" tabindex="0">
           <table>
             <caption>Candidatos cargados</caption>
-            <thead><tr><th scope="col">Candidato</th><th scope="col">Selección</th><th scope="col">Descartar</th></tr></thead>
+            <thead><tr><th scope="col">Candidato</th><th scope="col">Análisis</th><th scope="col">Selección</th><th scope="col">Descartar</th></tr></thead>
             <tbody id="filas-candidatos"></tbody>
           </table>
         </div>
@@ -683,6 +710,18 @@ Rango: $1.800.000-$2.400.000 ARS brutos. Inglés intermedio deseable.</textarea>
     </div>
   </div>
 </main>
+
+<!-- ================= MODAL ANÁLISIS ================= -->
+<div class="modal-overlay hidden" id="modal-analisis" role="dialog" aria-modal="true" aria-labelledby="modal-titulo">
+  <div class="modal">
+    <h3 id="modal-titulo"></h3>
+    <pre id="modal-texto"></pre>
+    <div class="row">
+      <a class="btn-mini" id="modal-descargar" href="#" style="text-decoration:none;display:inline-block">Exportar análisis en Word</a>
+      <button class="btn-mini" onclick="cerrarModal()">Cerrar</button>
+    </div>
+  </div>
+</div>
 
 <script>
 /* ---------- Tema ---------- */
@@ -809,6 +848,38 @@ async function cargarInformes() {
   }
 })();
 
+/* ---------- Análisis por candidato ---------- */
+let analisisPorIndice = [];
+
+async function cargarAnalisis() {
+  try {
+    const r = await fetch(`/procesos/${pid}/analisis`);
+    if (redirigirSiSinSesion(r) || !r.ok) return;
+    analisisPorIndice = (await r.json()).analisis;
+    document.querySelectorAll("#filas-candidatos .btn-analisis")
+      .forEach(boton => { boton.disabled = false; });
+  } catch (e) { /* se reintenta en la próxima lectura de estado */ }
+}
+
+function verAnalisis(indice) {
+  const analisis = analisisPorIndice[indice];
+  if (!analisis) return;
+  document.getElementById("modal-titulo").textContent = `Análisis: ${analisis.nombre}`;
+  document.getElementById("modal-texto").textContent = analisis.ficha;
+  document.getElementById("modal-descargar").href = `/procesos/${pid}/analisis/${indice}/docx`;
+  document.getElementById("modal-analisis").classList.remove("hidden");
+}
+
+function cerrarModal() {
+  document.getElementById("modal-analisis").classList.add("hidden");
+}
+document.getElementById("modal-analisis").addEventListener("click", (e) => {
+  if (e.target.id === "modal-analisis") cerrarModal();
+});
+document.addEventListener("keydown", (e) => {
+  if (e.key === "Escape") cerrarModal();
+});
+
 /* ---------- Proceso ---------- */
 let pid = null;
 let puestoProceso = "";
@@ -886,6 +957,7 @@ async function iniciar() {
   }
   pid = data.pid;
   puestoProceso = body.puesto;
+  analisisPorIndice = [];
   mostrarCandidatos(cvs);
   ["card-config", "card-puesto", "card-cvs", "card-inicio"].forEach(id => document.getElementById(id).classList.add("hidden"));
   document.getElementById("card-progreso").classList.remove("hidden");
@@ -914,6 +986,17 @@ function mostrarCandidatos(cvs) {
     etiqueta.append(opcion, textoEtiqueta);
     celda.appendChild(etiqueta);
 
+    const celdaAnalisis = document.createElement("td");
+    const verBtn = document.createElement("button");
+    verBtn.type = "button";
+    verBtn.className = "btn-mini btn-analisis";
+    verBtn.textContent = "Ver análisis";
+    verBtn.disabled = true;
+    verBtn.title = "Disponible cuando el equipo termine el análisis";
+    verBtn.setAttribute("aria-label", "Ver análisis de " + cv.nombre);
+    verBtn.addEventListener("click", () => verAnalisis(indice));
+    celdaAnalisis.appendChild(verBtn);
+
     const acciones = document.createElement("td");
     const descartar = document.createElement("button");
     descartar.type = "button";
@@ -930,7 +1013,7 @@ function mostrarCandidatos(cvs) {
       (vecina?.querySelector(".btn-descartar") || document.getElementById("resumen-compartir")).focus();
     });
     acciones.append(descartar);
-    fila.append(nombre, celda, acciones);
+    fila.append(nombre, celdaAnalisis, celda, acciones);
     filas.appendChild(fila);
   });
   document.getElementById("card-candidatos").classList.add("hidden");
@@ -1050,12 +1133,14 @@ async function pollear(limite = Date.now() + TIEMPO_ETAPA_MS) {
     document.getElementById("shortlist").textContent = s.shortlist || "";
     document.getElementById("card-aprobacion").classList.remove("hidden");
     document.getElementById("card-candidatos").classList.remove("hidden");
+    cargarAnalisis();
   } else if (s.estado === "finalizado") {
     document.getElementById("badge").textContent = "finalizado";
     document.getElementById("card-progreso").classList.add("hidden");
     document.getElementById("resultado").textContent = s.resultado || "";
     document.getElementById("card-candidatos").classList.remove("hidden");
     document.getElementById("card-final").classList.remove("hidden");
+    cargarAnalisis();
   } else if (Date.now() >= limite) {
     mostrarError(`El proceso ${pid} no terminó esta etapa a tiempo. Revisá los registros del servidor.`);
   } else {

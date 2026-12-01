@@ -14,6 +14,8 @@ GET  /procesos/{pid}        estado + shortlist/preguntas cuando esta en pausa
 POST /procesos/{pid}/respuesta  {"respuesta": "si" | "ajustes..."}
 POST /procesos/{pid}/resumen    {"seleccion": [0, ...], "notas": "..."} -> .docx
                                 (ademas guarda el informe para el usuario)
+GET  /procesos/{pid}/analisis           fichas de evaluacion por candidato
+GET  /procesos/{pid}/analisis/{i}/docx  exporta la ficha de un candidato
 
 GET  /informes              informes guardados del usuario
 GET  /informes/{id}/docx    regenera el .docx de un informe guardado
@@ -249,19 +251,13 @@ class ResumenWord(BaseModel):
 DOCX_MIME = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
 
 
-def _resumen_docx(puesto: str, nombres: list[str], notas: str, resultado: str) -> bytes:
-    def parrafos(texto: str, puntos: int = 0) -> str:
-        texto = re.sub(r"[\x00-\x08\x0b\x0c\x0e-\x1f\ud800-\udfff\ufffe\uffff]", "", texto)
-        formato = f'<w:rPr><w:b/><w:sz w:val="{puntos * 2}"/></w:rPr>' if puntos else ""
-        return "".join(f'<w:p><w:r>{formato}<w:t xml:space="preserve">{escape(linea)}</w:t></w:r></w:p>'
-                       for linea in texto.split("\n"))
+def _parrafos(texto: str, puntos: int = 0) -> str:
+    texto = re.sub(r"[\x00-\x08\x0b\x0c\x0e-\x1f\ud800-\udfff\ufffe\uffff]", "", texto)
+    formato = f'<w:rPr><w:b/><w:sz w:val="{puntos * 2}"/></w:rPr>' if puntos else ""
+    return "".join(f'<w:p><w:r>{formato}<w:t xml:space="preserve">{escape(linea)}</w:t></w:r></w:p>'
+                   for linea in texto.split("\n"))
 
-    contenido = parrafos(f"Resumen de selección: {puesto}", 20)
-    contenido += parrafos("Candidatos seleccionados", 14)
-    contenido += "".join(parrafos(nombre, 16) for nombre in nombres) if nombres else parrafos("Sin selección.")
-    if notas:
-        contenido += parrafos("Notas", 14) + parrafos(notas)
-    contenido += parrafos("Resultado generado", 14) + parrafos(resultado)
+def _docx(contenido: str) -> bytes:
     # Un .docx mínimo consta del manifiesto, la relación raíz y el documento.
     archivo = io.BytesIO()
     with ZipFile(archivo, "w", ZIP_DEFLATED) as docx:
@@ -278,6 +274,21 @@ def _resumen_docx(puesto: str, nombres: list[str], notas: str, resultado: str) -
                       '<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">'
                       f'<w:body>{contenido}</w:body></w:document>')
     return archivo.getvalue()
+
+def _resumen_docx(puesto: str, nombres: list[str], notas: str, resultado: str) -> bytes:
+    contenido = _parrafos(f"Resumen de selección: {puesto}", 20)
+    contenido += _parrafos("Candidatos seleccionados", 14)
+    contenido += "".join(_parrafos(nombre, 16) for nombre in nombres) if nombres else _parrafos("Sin selección.")
+    if notas:
+        contenido += _parrafos("Notas", 14) + _parrafos(notas)
+    contenido += _parrafos("Resultado generado", 14) + _parrafos(resultado)
+    return _docx(contenido)
+
+def _ficha_docx(puesto: str, nombre: str, ficha: str) -> bytes:
+    contenido = _parrafos(f"Análisis de candidato: {nombre}", 20)
+    contenido += _parrafos(f"Puesto: {puesto}", 14)
+    contenido += _parrafos("Evaluación individual", 14) + _parrafos(ficha)
+    return _docx(contenido)
 
 # ---------------- PDF -> texto ----------------
 @app.post("/cvs/pdf")
@@ -419,6 +430,33 @@ async def responder(pid: str, body: Respuesta, usuario: dict = Depends(usuario_a
     _run_background(p["graph"], Command(resume=body.respuesta), p["config"],
                     proc=p, pid=pid, fase="continuación")
     return {"pid": pid, "estado": "continuando (entrevistador trabajando)"}
+
+def _analisis_del_proceso(p: dict) -> list[dict]:
+    """Fichas de evaluación por candidato, leídas del estado del grafo."""
+    evaluaciones = p["graph"].get_state(p["config"]).values.get("evaluaciones") or []
+    if not evaluaciones:
+        raise HTTPException(409, "El análisis individual todavía no está disponible.")
+    return [{"nombre": nombre, "ficha": ficha}
+            for nombre, ficha in zip(p["nombres"], evaluaciones)]
+
+@app.get("/procesos/{pid}/analisis")
+def analisis_candidatos(pid: str, usuario: dict = Depends(usuario_actual)):
+    return {"analisis": _analisis_del_proceso(_proceso_propio(pid, usuario["id"]))}
+
+@app.get("/procesos/{pid}/analisis/{indice}/docx", response_class=Response,
+         responses={200: {"content": {DOCX_MIME: {}}}})
+def exportar_analisis(pid: str, indice: int, usuario: dict = Depends(usuario_actual)):
+    p = _proceso_propio(pid, usuario["id"])
+    analisis = _analisis_del_proceso(p)
+    if not 0 <= indice < len(analisis):
+        raise HTTPException(404, "Candidato no encontrado en el proceso.")
+    candidato = analisis[indice]
+    contenido = _ficha_docx(p["puesto"], candidato["nombre"], candidato["ficha"])
+    nombre = re.sub(r'[<>:"/\\|?*\x00-\x1f]', "-", candidato["nombre"])[:80].strip(". ") \
+        or "candidato"
+    return Response(contenido, media_type=DOCX_MIME, headers={
+        "Cache-Control": "no-store",
+        "Content-Disposition": f'attachment; filename="analisis-{nombre}.docx"'})
 
 # ---------------- informes guardados ----------------
 @app.get("/informes")

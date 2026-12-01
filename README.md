@@ -147,7 +147,9 @@ del modelo en tu cuenta. Las variables del entorno tienen prioridad sobre `.env`
     3. cargar hasta 15 CVs: pegar texto, subir .txt/.md, o subir PDF
        (extraccion con pypdf via POST /cvs/pdf)
     4. iniciar -> revisar el análisis y seleccionar uno o más candidatos en la grilla,
-       sin límite. La papelera quita de la grilla sin borrar el CV ni alterar el análisis
+       sin límite. La papelera quita de la grilla sin borrar el CV ni alterar el análisis.
+       Con «Ver análisis» se abre la ficha completa de cada candidato y se puede
+       exportar en Word para justificar la decisión
     5. opcionalmente abrir un borrador de correo o un evento editable de
        Google Calendar; completar destinatario o fecha y confirmar manualmente
     6. aprobar shortlist o pedir ajustes -> ver preguntas y candidatos seleccionados.
@@ -163,6 +165,8 @@ del modelo en tu cuenta. Las variables del entorno tienen prioridad sobre `.env`
     GET  /procesos/{pid}      estado / shortlist / resultado
     POST /procesos/{pid}/respuesta   {"respuesta": "si" | "ajustes..."}
     POST /procesos/{pid}/resumen     {"seleccion": [0, ...], "notas": "..."} -> .docx
+    GET  /procesos/{pid}/analisis           fichas de evaluacion por candidato
+    GET  /procesos/{pid}/analisis/{i}/docx  ficha de un candidato en Word
     GET  /informes            informes guardados del usuario
     GET  /informes/{id}/docx  re-descargar un informe guardado
     DELETE /informes/{id}     eliminar un informe guardado

@@ -122,6 +122,62 @@ class ResumenTests(unittest.TestCase):
         self.assertEqual(cliente_otro.post(self.url, json={"seleccion": []}).status_code, 404)
 
 
+class AnalisisTests(unittest.TestCase):
+    def setUp(self):
+        api.auth.init_db(":memory:")
+        self.uid, token = usuario_con_sesion()
+        self.estado = SimpleNamespace(
+            values={"messages": [AIMessage(content="shortlist")],
+                    "evaluaciones": ["Ficha de Ana: 9/10.", "Ficha de Bruno: 6/10."]},
+            next=("aprobacion",),
+        )
+        self.proceso = {
+            "graph": SimpleNamespace(get_state=lambda config: self.estado),
+            "config": {},
+            "puesto": "Backend Python",
+            "usuario_id": self.uid,
+            "nombres": ["Ana", "Bruno"],
+        }
+        parche = patch.dict(api.PROCESOS, {"ana-test": self.proceso})
+        parche.start()
+        self.addCleanup(parche.stop)
+        self.client = TestClient(api.app)
+        self.client.cookies.set("sesion", token)
+
+    def test_lista_analisis_y_exporta_docx(self):
+        r = self.client.get("/procesos/ana-test/analisis")
+        self.assertEqual(r.status_code, 200)
+        self.assertEqual(r.json()["analisis"], [
+            {"nombre": "Ana", "ficha": "Ficha de Ana: 9/10."},
+            {"nombre": "Bruno", "ficha": "Ficha de Bruno: 6/10."},
+        ])
+
+        r = self.client.get("/procesos/ana-test/analisis/1/docx")
+        self.assertEqual(r.status_code, 200)
+        self.assertEqual(r.headers["content-type"], api.DOCX_MIME)
+        self.assertIn("analisis-Bruno.docx", r.headers["content-disposition"])
+        with ZipFile(BytesIO(r.content)) as docx:
+            self.assertIsNone(docx.testzip())
+            documento = docx.read("word/document.xml").decode()
+        self.assertIn("Análisis de candidato: Bruno", documento)
+        self.assertIn("Backend Python", documento)
+        self.assertIn("Ficha de Bruno: 6/10.", documento)
+
+    def test_analisis_no_disponible_indice_invalido_y_aislamiento(self):
+        self.estado.values["evaluaciones"] = None
+        self.assertEqual(self.client.get("/procesos/ana-test/analisis").status_code, 409)
+        self.estado.values["evaluaciones"] = ["Ficha de Ana: 9/10.", "Ficha de Bruno: 6/10."]
+        self.assertEqual(self.client.get("/procesos/ana-test/analisis/5/docx").status_code, 404)
+        self.assertEqual(self.client.get("/procesos/ana-test/analisis/-1/docx").status_code, 404)
+
+        self.assertEqual(TestClient(api.app).get("/procesos/ana-test/analisis").status_code, 401)
+        _, otro_token = usuario_con_sesion("otro")
+        cliente_otro = TestClient(api.app)
+        cliente_otro.cookies.set("sesion", otro_token)
+        self.assertEqual(cliente_otro.get("/procesos/ana-test/analisis").status_code, 404)
+        self.assertEqual(cliente_otro.get("/procesos/ana-test/analisis/0/docx").status_code, 404)
+
+
 class AuthTests(unittest.TestCase):
     def setUp(self):
         api.auth.init_db(":memory:")
