@@ -163,6 +163,15 @@ class AnalisisTests(unittest.TestCase):
         self.assertIn("Backend Python", documento)
         self.assertIn("Ficha de Bruno: 6/10.", documento)
 
+    def test_docx_con_caracteres_no_latin1_en_nombre_de_archivo(self):
+        iid = api.auth.guardar_informe(
+            self.uid, "pid9", "DevOps Engineer — Cloud ✓", ["José 🧪"], "", "resultado")
+        r = self.client.get(f"/informes/{iid}/docx")
+        self.assertEqual(r.status_code, 200)
+        disposicion = r.headers["content-disposition"]
+        disposicion.encode("latin-1")  # el header debe ser latin-1
+        self.assertIn('filename="DevOps Engineer Cloud.docx"', disposicion)
+
     def test_analisis_no_disponible_indice_invalido_y_aislamiento(self):
         self.estado.values["evaluaciones"] = None
         self.assertEqual(self.client.get("/procesos/ana-test/analisis").status_code, 409)

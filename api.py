@@ -21,7 +21,7 @@ GET  /informes              informes guardados del usuario
 GET  /informes/{id}/docx    regenera el .docx de un informe guardado
 DELETE /informes/{id}       elimina un informe guardado
 """
-import os, io, asyncio, uuid, logging, re
+import os, io, asyncio, unicodedata, uuid, logging, re
 from contextlib import asynccontextmanager
 from html import escape
 from pathlib import Path
@@ -290,6 +290,13 @@ def _ficha_docx(puesto: str, nombre: str, ficha: str) -> bytes:
     contenido += _parrafos("Evaluación individual", 14) + _parrafos(ficha)
     return _docx(contenido)
 
+def _nombre_archivo(texto: str, maximo: int = 100, defecto: str = "informe") -> str:
+    """Nombre de archivo seguro para Content-Disposition (headers son latin-1)."""
+    ascii_texto = unicodedata.normalize("NFKD", texto).encode("ascii", "ignore").decode()
+    limpio = re.sub(r'[<>:"/\\|?*\x00-\x1f]', "-", ascii_texto)
+    limpio = re.sub(r"\s+", " ", limpio)[:maximo].strip(". ")
+    return limpio or defecto
+
 # ---------------- PDF -> texto ----------------
 @app.post("/cvs/pdf")
 async def pdf_a_texto(files: list[UploadFile] = File(...),
@@ -452,8 +459,7 @@ def exportar_analisis(pid: str, indice: int, usuario: dict = Depends(usuario_act
         raise HTTPException(404, "Candidato no encontrado en el proceso.")
     candidato = analisis[indice]
     contenido = _ficha_docx(p["puesto"], candidato["nombre"], candidato["ficha"])
-    nombre = re.sub(r'[<>:"/\\|?*\x00-\x1f]', "-", candidato["nombre"])[:80].strip(". ") \
-        or "candidato"
+    nombre = _nombre_archivo(candidato["nombre"], maximo=80, defecto="candidato")
     return Response(contenido, media_type=DOCX_MIME, headers={
         "Cache-Control": "no-store",
         "Content-Disposition": f'attachment; filename="analisis-{nombre}.docx"'})
@@ -471,11 +477,9 @@ def descargar_informe(informe_id: int, usuario: dict = Depends(usuario_actual)):
         raise HTTPException(404, "informe no encontrado")
     contenido = _resumen_docx(informe["puesto"], informe["seleccion"],
                               informe["notas"], informe["resultado"])
-    puesto = re.sub(r'[<>:"/\\|?*\x00-\x1f]', "-", informe["puesto"])[:100].strip(". ") \
-        or "informe"
     return Response(contenido, media_type=DOCX_MIME, headers={
         "Cache-Control": "no-store",
-        "Content-Disposition": f'attachment; filename="{puesto}.docx"'})
+        "Content-Disposition": f'attachment; filename="{_nombre_archivo(informe["puesto"])}.docx"'})
 
 @app.delete("/informes/{informe_id}", status_code=204)
 def eliminar_informe(informe_id: int, usuario: dict = Depends(usuario_actual)):
