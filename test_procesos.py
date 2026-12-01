@@ -21,9 +21,20 @@ import api
 import graph_factory
 
 
+def usuario_con_sesion(username="ana"):
+    uid = api.auth.crear_usuario(username, "secreto1")
+    return uid, api.auth.crear_sesion(uid)
+
+
 class PanelTests(unittest.TestCase):
+    def setUp(self):
+        api.auth.init_db(":memory:")
+        _, token = usuario_con_sesion()
+        self.client = TestClient(api.app)
+        self.client.cookies.set("sesion", token)
+
     def test_panel_prefills_defaults_for_the_three_agents(self):
-        response = TestClient(api.app).get("/panel")
+        response = self.client.get("/panel")
         self.assertEqual(response.status_code, 200)
         defaults = api.NuevoProceso(puesto="", caracteristicas="", cvs=[])
         for prefijo, agente in (("sup", "supervisor"), ("rec", "reclutador"), ("ent", "entrevistador")):
@@ -40,7 +51,7 @@ class PanelTests(unittest.TestCase):
         prompt = 'Escribi <b>HTML</b> & texto.'
         with patch.object(fields["supervisor_rol"], "default", rol), \
              patch.object(fields["supervisor_prompt"], "default", prompt):
-            response = TestClient(api.app).get("/panel/")
+            response = self.client.get("/panel/")
         self.assertEqual(response.status_code, 200)
         self.assertIn('id="sup-rol" value="Rol &quot;A&quot; &amp; &quot;B&quot;"', response.text)
         self.assertIn('>Escribi &lt;b&gt;HTML&lt;/b&gt; &amp; texto.</textarea>', response.text)
@@ -48,6 +59,8 @@ class PanelTests(unittest.TestCase):
 
 class ResumenTests(unittest.TestCase):
     def setUp(self):
+        api.auth.init_db(":memory:")
+        self.uid, token = usuario_con_sesion()
         self.estado = SimpleNamespace(
             values={"messages": [AIMessage(content=[{"type": "text", "text": "¿Cómo probás el código?"}])]},
             next=(),
@@ -56,12 +69,14 @@ class ResumenTests(unittest.TestCase):
             "graph": SimpleNamespace(get_state=lambda config: self.estado),
             "config": {},
             "puesto": "Diseño & Datos",
+            "usuario_id": self.uid,
             "nombres": ["Ana", "Bruno", "Cecilia", "Daniel", "Eva"],
         }
         parche = patch.dict(api.PROCESOS, {"docx-test": self.proceso})
         parche.start()
         self.addCleanup(parche.stop)
         self.client = TestClient(api.app)
+        self.client.cookies.set("sesion", token)
         self.url = "/procesos/docx-test/resumen"
 
     def test_descarga_word_con_mas_de_tres_seleccionados_y_resultado(self):
@@ -91,6 +106,95 @@ class ResumenTests(unittest.TestCase):
         self.estado.next = ("aprobacion",)
         self.assertEqual(self.client.post(self.url, json={"seleccion": [0]}).status_code, 409)
 
+    def test_descargar_resumen_guarda_informe_del_usuario(self):
+        r = self.client.post(self.url, json={"seleccion": [0, 2], "notas": "Nota"})
+        self.assertEqual(r.status_code, 200)
+        informes = api.auth.listar_informes(self.uid)
+        self.assertEqual(len(informes), 1)
+        self.assertEqual(informes[0]["puesto"], "Diseño & Datos")
+        self.assertEqual(informes[0]["seleccion"], ["Ana", "Cecilia"])
+
+    def test_resumen_requiere_sesion_y_propiedad(self):
+        self.assertEqual(TestClient(api.app).post(self.url, json={"seleccion": []}).status_code, 401)
+        _, otro_token = usuario_con_sesion("otro")
+        cliente_otro = TestClient(api.app)
+        cliente_otro.cookies.set("sesion", otro_token)
+        self.assertEqual(cliente_otro.post(self.url, json={"seleccion": []}).status_code, 404)
+
+
+class AuthTests(unittest.TestCase):
+    def setUp(self):
+        api.auth.init_db(":memory:")
+        self.client = TestClient(api.app)
+
+    def test_registro_login_logout_y_errores(self):
+        r = self.client.post("/registro", json={"username": "sofia", "password": "secreto1"})
+        self.assertEqual(r.status_code, 201)
+        self.assertIn("sesion", r.cookies)
+        self.assertEqual(self.client.get("/me").json()["username"], "sofia")
+
+        # duplicado y contraseña corta
+        self.assertEqual(self.client.post(
+            "/registro", json={"username": "sofia", "password": "otra_clave"}).status_code, 400)
+        self.assertEqual(self.client.post(
+            "/registro", json={"username": "nueva", "password": "123"}).status_code, 400)
+
+        # logout y login con credenciales correctas/incorrectas
+        self.assertEqual(self.client.post("/logout").status_code, 200)
+        self.assertEqual(self.client.get("/me").status_code, 401)
+        self.assertEqual(self.client.post(
+            "/login", json={"username": "sofia", "password": "incorrecta"}).status_code, 401)
+        self.assertEqual(self.client.post(
+            "/login", json={"username": "sofia", "password": "secreto1"}).status_code, 200)
+        self.assertEqual(self.client.get("/me").status_code, 200)
+
+    def test_panel_y_api_requieren_sesion(self):
+        self.assertEqual(self.client.get("/panel", follow_redirects=False).status_code, 307)
+        self.assertEqual(self.client.get("/procesos/cualquiera").status_code, 401)
+        self.assertEqual(self.client.post("/procesos", json={
+            "puesto": "X", "caracteristicas": "Y", "cvs": [{"nombre": "A", "texto": "t"}]
+        }).status_code, 401)
+
+        usuario_con_sesion("maria")
+        r = self.client.post("/login", json={"username": "maria", "password": "secreto1"})
+        self.assertEqual(r.status_code, 200)
+        self.assertEqual(self.client.get("/panel").status_code, 200)
+        # ya logueada, /login redirige al panel
+        self.assertEqual(self.client.get("/login", follow_redirects=False).status_code, 307)
+
+    def test_informes_crud_y_aislamiento_por_usuario(self):
+        uid, _ = usuario_con_sesion("ana")
+        informe_id = api.auth.guardar_informe(
+            uid, "pid123", "Backend Python", ["Ana", "Bruno"], "Notas", "Resultado del análisis")
+
+        self.client.post("/login", json={"username": "ana", "password": "secreto1"})
+        r = self.client.get("/informes")
+        self.assertEqual(r.status_code, 200)
+        [listado] = r.json()["informes"]
+        self.assertEqual(listado["puesto"], "Backend Python")
+        self.assertEqual(listado["seleccion"], ["Ana", "Bruno"])
+
+        r = self.client.get(f"/informes/{informe_id}/docx")
+        self.assertEqual(r.status_code, 200)
+        self.assertEqual(r.headers["content-type"], api.DOCX_MIME)
+        with ZipFile(BytesIO(r.content)) as docx:
+            self.assertIsNone(docx.testzip())
+            documento = docx.read("word/document.xml").decode()
+        self.assertIn("Backend Python", documento)
+        self.assertIn("Resultado del análisis", documento)
+
+        # otro usuario no ve ni puede borrar el informe
+        usuario_con_sesion("otro")
+        self.client.post("/login", json={"username": "otro", "password": "secreto1"})
+        self.assertEqual(self.client.get("/informes").json()["informes"], [])
+        self.assertEqual(self.client.get(f"/informes/{informe_id}/docx").status_code, 404)
+        self.assertEqual(self.client.delete(f"/informes/{informe_id}").status_code, 404)
+
+        # la dueña sí puede borrarlo
+        self.client.post("/login", json={"username": "ana", "password": "secreto1"})
+        self.assertEqual(self.client.delete(f"/informes/{informe_id}").status_code, 204)
+        self.assertEqual(self.client.get("/informes").json()["informes"], [])
+
 
 class BackgroundTests(unittest.IsolatedAsyncioTestCase):
     async def test_gateway_free_tier_error_suggests_free_model(self):
@@ -110,7 +214,7 @@ class BackgroundTests(unittest.IsolatedAsyncioTestCase):
                 if not proc["running"]:
                     break
                 await asyncio.sleep(0.01)
-        result = api.estado_proceso("free-tier")
+        result = api._estado_actual(proc, "free-tier")
         self.assertIn("Vercel AI Gateway", result["error"])
         self.assertIn("reflection/beam-free", result["error"])
 
@@ -128,13 +232,13 @@ class BackgroundTests(unittest.IsolatedAsyncioTestCase):
         self.addCleanup(api.PROCESOS.pop, "test", None)
         with patch.object(api.log, "error"), patch.object(api, "PROVIDER", "groq"):
             api._run_background(proc["graph"], proc=proc, pid="test", fase="screening")
-            self.assertEqual(api.estado_proceso("test")["estado"], "trabajando")
+            self.assertEqual(api._estado_actual(proc, "test")["estado"], "trabajando")
             release.set()
             for _ in range(100):
                 if not proc["running"]:
                     break
                 await asyncio.sleep(0.01)
-        result = api.estado_proceso("test")
+        result = api._estado_actual(proc, "test")
         self.assertEqual(result["estado"], "error")
         self.assertIn("Groq no tiene créditos", result["error"])
         self.assertFalse(result["pendiente_aprobacion"])
@@ -155,7 +259,7 @@ class BackgroundTests(unittest.IsolatedAsyncioTestCase):
                 if not proc["running"]:
                     break
                 await asyncio.sleep(0.01)
-        result = api.estado_proceso("interview")
+        result = api._estado_actual(proc, "interview")
         self.assertEqual(result["estado"], "error")
         self.assertIn("Groq tardó demasiado", result["error"])
         self.assertIn("Proceso interview", logs.output[-1])
@@ -187,7 +291,7 @@ class BackgroundTests(unittest.IsolatedAsyncioTestCase):
                     if not proc["running"]:
                         break
                     await asyncio.sleep(0.01)
-                result = api.estado_proceso("missing-model")
+                result = api._estado_actual(proc, "missing-model")
             self.assertEqual(result["estado"], "error")
             self.assertIn(provider, result["error"])
             self.assertIn("llama-3.3-70b-versatile", result["error"])
@@ -195,6 +299,14 @@ class BackgroundTests(unittest.IsolatedAsyncioTestCase):
 
 
 class GraphTests(unittest.TestCase):
+    CFG = {"supervisor_prompt": "", "reclutador_rol": "", "reclutador_prompt": "",
+           "entrevistador_rol": "", "entrevistador_prompt": ""}
+
+    @staticmethod
+    def entrada(cvs):
+        return {"messages": [HumanMessage(content="inicio")],
+                "puesto": "Dev", "caracteristicas": "Python", "cvs": cvs}
+
     def test_supervisor_route_survives_state_and_resume(self):
         class Router:
             def __init__(self):
@@ -203,28 +315,134 @@ class GraphTests(unittest.TestCase):
             def invoke(self, messages):
                 return graph_factory.RouteDecision(next=next(self.decisions))
 
-        class Agent:
-            def __init__(self, name):
-                self.name = name
+        class FakeModel:
+            def with_structured_output(self, schema, **kwargs):
+                return Router()
 
-            def invoke(self, state):
-                return {"messages": [AIMessage(content=f"Resultado {self.name}", name=self.name)]}
+            def invoke(self, messages):
+                return AIMessage(content="Respuesta de prueba")
 
-        model = SimpleNamespace(with_structured_output=lambda schema, **kwargs: Router())
-        cfg = {"supervisor_prompt": "", "reclutador_rol": "", "reclutador_prompt": "",
-               "entrevistador_rol": "", "entrevistador_prompt": ""}
-        with patch.object(graph_factory, "model", model), \
-             patch.object(graph_factory, "CHECKPOINT_DB", ":memory:"), \
-             patch.object(graph_factory, "create_react_agent",
-                          side_effect=lambda *args, name, **kwargs: Agent(name)):
-            graph = graph_factory.build_graph(cfg)
+        with patch.object(graph_factory, "model", FakeModel()), \
+             patch.object(graph_factory, "CHECKPOINT_DB", ":memory:"):
+            graph = graph_factory.build_graph(self.CFG)
             config = {"configurable": {"thread_id": "test"}}
-            graph.invoke({"messages": [HumanMessage(content="CV")]}, config)
+            graph.invoke(self.entrada([{"nombre": "Ana", "texto": "CV"}]), config)
             self.assertTrue(api._snapshot(graph, config)["pendiente_aprobacion"])
             graph.invoke(Command(resume="si"), config)
             snapshot = api._snapshot(graph, config)
             self.assertEqual(snapshot["estado"], "finalizado")
-            self.assertEqual(snapshot["resultado"], "Resultado entrevistador")
+            self.assertEqual(snapshot["resultado"], "Respuesta de prueba")
+
+    def test_reclutador_analiza_cada_cv_por_separado_y_reutiliza_fichas(self):
+        llamadas = []
+
+        class Router:
+            def invoke(self, messages):
+                llamadas.append(("router", messages))
+                return graph_factory.RouteDecision(next="reclutador")
+
+        class FakeModel:
+            def with_structured_output(self, schema, **kwargs):
+                return Router()
+
+            def invoke(self, messages):
+                llamadas.append(("chat", messages))
+                return AIMessage(content=f"respuesta {len(llamadas)}")
+
+        cvs = [{"nombre": nombre, "texto": f"CV de {nombre}"}
+               for nombre in ("Ana", "Bruno", "Cecilia")]
+        with patch.object(graph_factory, "model", FakeModel()), \
+             patch.object(graph_factory, "CHECKPOINT_DB", ":memory:"):
+            graph = graph_factory.build_graph(self.CFG)
+            config = {"configurable": {"thread_id": "test-map-reduce"}}
+            graph.invoke(self.entrada(cvs), config)
+
+            # 1 ruteo + 1 analisis por CV + 1 sintesis del ranking
+            self.assertEqual(len(llamadas), 5)
+            chats = [mensajes for tipo, mensajes in llamadas if tipo == "chat"]
+            textos = ["\n".join(str(m.content) for m in mensajes) for mensajes in chats]
+            for i, cv in enumerate(cvs):
+                with self.subTest(cv=cv["nombre"]):
+                    self.assertIn(f"CV DE {cv['nombre']}", textos[i])
+                    self.assertIn(cv["texto"], textos[i])
+                    # Ningun analisis individual recibe el CV de otro candidato
+                    for otro in cvs:
+                        if otro is not cv:
+                            self.assertNotIn(otro["texto"], textos[i])
+            # La sintesis trabaja con las fichas, no con los CVs crudos
+            self.assertIn("FICHAS DE EVALUACION", textos[-1])
+            for cv in cvs:
+                self.assertNotIn(cv["texto"], textos[-1])
+
+            # Un ajuste re-sintetiza sin volver a analizar los CVs
+            graph.invoke(Command(resume="ponderar mas el ingles"), config)
+            self.assertEqual(len(llamadas), 6)
+            self.assertIn("ponderar mas el ingles", "\n".join(
+                str(m.content) for m in llamadas[-1][1]))
+
+            graph.invoke(Command(resume="si"), config)
+            self.assertEqual(api._snapshot(graph, config)["estado"], "finalizado")
+
+    def test_reintenta_tras_timeout_y_tolera_cv_fallido(self):
+        llamadas = []
+        timeout = APITimeoutError(request=httpx.Request("POST", "https://example.invalid"))
+
+        class Router:
+            def invoke(self, messages):
+                return graph_factory.RouteDecision(next="reclutador")
+
+        class FakeModel:
+            def with_structured_output(self, schema, **kwargs):
+                return Router()
+
+            def invoke(self, messages):
+                texto = "\n".join(str(m.content) for m in messages)
+                llamadas.append(texto)
+                if "CV DE Bruno" in texto:
+                    raise timeout  # este CV falla siempre
+                if len(llamadas) == 1:
+                    raise timeout  # el primer analisis falla una vez y luego responde
+                return AIMessage(content="respuesta ok")
+
+        cvs = [{"nombre": nombre, "texto": f"CV de {nombre}"} for nombre in ("Ana", "Bruno")]
+        with patch.object(graph_factory, "model", FakeModel()), \
+             patch.object(graph_factory, "CHECKPOINT_DB", ":memory:"), \
+             patch.object(graph_factory, "REINTENTO_ESPERA_BASE", 0):
+            graph = graph_factory.build_graph(self.CFG)
+            config = {"configurable": {"thread_id": "test-reintentos"}}
+            graph.invoke(self.entrada(cvs), config)
+
+            # El CV de Ana se reintento y el de Bruno agoto los 3 intentos
+            self.assertEqual(sum("CV DE Bruno" in texto for texto in llamadas),
+                             graph_factory.INTENTOS_LLM)
+            estado = graph.get_state(config)
+            evaluaciones = estado.values.get("evaluaciones", [])
+            self.assertEqual(len(evaluaciones), 2)
+            self.assertTrue(any("No se pudo analizar" in e for e in evaluaciones))
+            self.assertTrue(api._snapshot(graph, config)["pendiente_aprobacion"])
+
+    def test_error_si_fallan_todos_los_cvs(self):
+        timeout = APITimeoutError(request=httpx.Request("POST", "https://example.invalid"))
+
+        class Router:
+            def invoke(self, messages):
+                return graph_factory.RouteDecision(next="reclutador")
+
+        class FakeModel:
+            def with_structured_output(self, schema, **kwargs):
+                return Router()
+
+            def invoke(self, messages):
+                raise timeout
+
+        cvs = [{"nombre": nombre, "texto": f"CV de {nombre}"} for nombre in ("Ana", "Bruno")]
+        with patch.object(graph_factory, "model", FakeModel()), \
+             patch.object(graph_factory, "CHECKPOINT_DB", ":memory:"), \
+             patch.object(graph_factory, "REINTENTO_ESPERA_BASE", 0):
+            graph = graph_factory.build_graph(self.CFG)
+            config = {"configurable": {"thread_id": "test-todos-fallan"}}
+            with self.assertRaises(APITimeoutError):
+                graph.invoke(self.entrada(cvs), config)
 
     def test_groq_graph_uses_compatible_requests(self):
         requests = []
@@ -262,12 +480,15 @@ class GraphTests(unittest.TestCase):
              patch.object(graph_factory, "CHECKPOINT_DB", ":memory:"):
             graph = graph_factory.build_graph(cfg)
             config = {"configurable": {"thread_id": "test-groq"}}
-            graph.invoke({"messages": [HumanMessage(content="CV ficticio")]}, config)
+            graph.invoke({"messages": [HumanMessage(content="CV ficticio")],
+                          "puesto": "Dev", "caracteristicas": "Python",
+                          "cvs": [{"nombre": "Ana", "texto": "CV de Ana"}]}, config)
             self.assertTrue(api._snapshot(graph, config)["pendiente_aprobacion"])
             graph.invoke(Command(resume="si"), config)
             self.assertEqual(api._snapshot(graph, config)["estado"], "finalizado")
 
-        self.assertEqual(len(requests), 3)
+        # ruteo del supervisor + analisis del CV + sintesis del ranking + entrevistador
+        self.assertEqual(len(requests), 4)
         for request, payload in requests:
             self.assertEqual(str(request.url), "https://api.groq.com/openai/v1/chat/completions")
             self.assertEqual(request.headers["authorization"], "Bearer test-key")

@@ -370,6 +370,56 @@
   }
   .cv-item input, .cv-item textarea { margin-top: .4rem; }
 
+  /* Barra de usuario */
+  .user-bar {
+    position: fixed;
+    top: 1.25rem;
+    right: 9.5rem;
+    z-index: 100;
+    display: inline-flex;
+    align-items: center;
+    gap: .55rem;
+    padding: .45rem .9rem;
+    border-radius: 999px;
+    border: 1px solid var(--border);
+    background: var(--surface-rgba-2);
+    backdrop-filter: blur(10px);
+    font-size: .85rem;
+    box-shadow: var(--shadow);
+  }
+  .user-bar strong { max-width: 14ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .user-bar button {
+    background: transparent;
+    border: 0;
+    color: var(--rosa);
+    cursor: pointer;
+    font-size: .85rem;
+    font-weight: 600;
+    font-family: inherit;
+    padding: .1rem .2rem;
+  }
+
+  /* Informes guardados */
+  .informe-item {
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: .9rem;
+    margin-top: .75rem;
+    background: var(--surface-rgba-2);
+    transition: background .5s;
+  }
+  .informe-item .meta { font-size: .8rem; color: var(--text-muted); }
+  .informe-item .chips { margin-top: .4rem; display: flex; gap: .4rem; flex-wrap: wrap; }
+  .chip {
+    display: inline-block;
+    padding: .2rem .7rem;
+    border-radius: 999px;
+    font-size: .78rem;
+    background: var(--cian-bg);
+    color: var(--cian);
+    border: 1px solid var(--border);
+  }
+
   /* Tabla */
   .tabla-candidatos {
     overflow: auto;
@@ -409,9 +459,29 @@
     <span id="theme-label">Oscuro</span>
     <span class="track"><span class="knob" id="knob">🌙</span></span>
   </button>
+  <div class="user-bar">
+    <span>👤 <strong id="usuario-actual"></strong></span>
+    <button onclick="salir()">Salir</button>
+  </div>
 
   <h1>Reclutador multiagente</h1>
   <div class="sub">Supervisor recruiter + recruiter + entrevistador — roles y prompts editables, CVs (incluidos PDF) y posición configurables</div>
+
+  <!-- ================= INFORMES GUARDADOS ================= -->
+  <div class="card" id="card-informes">
+    <div class="card-header" role="button" tabindex="0" aria-expanded="false" aria-controls="body-informes" onclick="toggleCard(this)">
+      <span class="icon">🗂</span>
+      <h2>Mis informes guardados</h2>
+      <span class="chevron">▾</span>
+    </div>
+    <div class="card-body" id="body-informes">
+      <div class="inner">
+        <p class="estado" style="margin-top:0">Cada vez que descargás el resumen en Word, el informe queda guardado acá (puesto, candidatos seleccionados, notas y resultado).</p>
+        <div id="lista-informes"></div>
+        <div class="estado" id="msg-informes" role="status"></div>
+      </div>
+    </div>
+  </div>
 
   <!-- ================= EQUIPO ================= -->
   <div class="card" id="card-config">
@@ -506,6 +576,7 @@ Rango: $1.800.000-$2.400.000 ARS brutos. Inglés intermedio deseable.</textarea>
           <button class="btn-mini" onclick="agregarCV()">+ Agregar CV (pegar texto)</button>
           <input type="file" id="archivos" multiple accept=".txt,.md,.pdf" style="color:var(--text-muted);font-size:.8rem">
         </div>
+        <p class="estado" style="margin-top:.4rem">Hasta 15 CVs por proceso. Cada CV se analiza por separado y luego se arma el ranking, así que el largo de los textos no es un problema.</p>
         <div class="estado" id="msg-cvs"></div>
       </div>
     </div>
@@ -654,11 +725,97 @@ document.querySelectorAll('[role="button"]').forEach(el => {
   });
 });
 
+/* ---------- Sesión e informes ---------- */
+function redirigirSiSinSesion(r) {
+  if (r.status === 401) { window.location.href = "/login"; return true; }
+  return false;
+}
+
+async function salir() {
+  await fetch("/logout", { method: "POST" });
+  window.location.href = "/login";
+}
+
+function formatearFecha(iso) {
+  const d = new Date(iso);
+  return isNaN(d) ? "" : d.toLocaleString("es-AR", { dateStyle: "medium", timeStyle: "short" });
+}
+
+async function cargarInformes() {
+  const lista = document.getElementById("lista-informes");
+  const msg = document.getElementById("msg-informes");
+  let informes = [];
+  try {
+    const r = await fetch("/informes");
+    if (redirigirSiSinSesion(r)) return;
+    if (!r.ok) throw new Error();
+    informes = (await r.json()).informes;
+  } catch (e) {
+    msg.textContent = "No se pudieron cargar los informes guardados.";
+    return;
+  }
+  lista.replaceChildren();
+  msg.textContent = informes.length ? "" : "Todavía no guardaste informes.";
+  for (const inf of informes) {
+    const item = document.createElement("div");
+    item.className = "informe-item";
+    const titulo = document.createElement("strong");
+    titulo.textContent = inf.puesto;
+    const meta = document.createElement("div");
+    meta.className = "meta";
+    meta.textContent = formatearFecha(inf.creado_en) +
+      (inf.seleccion.length ? "" : " — sin candidatos seleccionados");
+    const chips = document.createElement("div");
+    chips.className = "chips";
+    for (const nombre of inf.seleccion) {
+      const chip = document.createElement("span");
+      chip.className = "chip";
+      chip.textContent = nombre;
+      chips.appendChild(chip);
+    }
+    const acciones = document.createElement("div");
+    acciones.className = "row";
+    const descargar = document.createElement("a");
+    descargar.className = "btn-mini";
+    descargar.href = `/informes/${inf.id}/docx`;
+    descargar.textContent = "Descargar Word";
+    descargar.style.textDecoration = "none";
+    descargar.style.display = "inline-block";
+    const eliminar = document.createElement("button");
+    eliminar.className = "btn-mini";
+    eliminar.textContent = "Eliminar";
+    eliminar.addEventListener("click", async () => {
+      eliminar.disabled = true;
+      const r = await fetch(`/informes/${inf.id}`, { method: "DELETE" });
+      if (redirigirSiSinSesion(r)) return;
+      item.remove();
+      if (!lista.children.length) msg.textContent = "Todavía no guardaste informes.";
+    });
+    acciones.append(descargar, eliminar);
+    item.append(titulo, meta, chips, acciones);
+    lista.appendChild(item);
+  }
+}
+
+(async function cargarSesion() {
+  try {
+    const r = await fetch("/me");
+    if (redirigirSiSinSesion(r)) return;
+    const usuario = await r.json();
+    document.getElementById("usuario-actual").textContent = usuario.username;
+    cargarInformes();
+  } catch (e) {
+    window.location.href = "/login";
+  }
+})();
+
 /* ---------- Proceso ---------- */
 let pid = null;
 let puestoProceso = "";
 const TIEMPO_SOLICITUD_MS = 15_000;
-const TIEMPO_ETAPA_MS = 180_000;
+// El análisis es CV por CV: con 15 CVs la etapa de screening puede llevar varios minutos.
+const TIEMPO_ETAPA_MS = 900_000;
+const MAX_CVS = 15;
 
 function agregarCV(nombre = "", texto = "") {
   const div = document.createElement("div");
@@ -683,6 +840,7 @@ document.getElementById("archivos").addEventListener("change", async (e) => {
     const fd = new FormData();
     pdfs.forEach(f => fd.append("files", f));
     const r = await fetch("/cvs/pdf", { method: "POST", body: fd });
+    if (redirigirSiSinSesion(r)) return;
     const data = await r.json();
     if (!r.ok) { document.getElementById("msg-cvs").textContent = data.detail; }
     else { data.cvs.forEach(c => agregarCV(c.nombre, c.texto)); document.getElementById("msg-cvs").textContent = pdfs.length + " PDF(s) cargado(s) ✓"; }
@@ -700,6 +858,7 @@ function coleccionarCVs() {
 async function iniciar() {
   const cvs = coleccionarCVs();
   if (cvs.length === 0) { document.getElementById("msg-inicio").textContent = "Cargá al menos un CV"; return; }
+  if (cvs.length > MAX_CVS) { document.getElementById("msg-inicio").textContent = `Cargá hasta ${MAX_CVS} CVs por proceso (tenés ${cvs.length}).`; return; }
   document.getElementById("msg-inicio").textContent = "Iniciando equipo...";
   const body = {
     puesto: document.getElementById("puesto").value.trim(),
@@ -717,6 +876,7 @@ async function iniciar() {
     const r = await fetch("/procesos", {
       method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
       signal: AbortSignal.timeout(TIEMPO_SOLICITUD_MS) });
+    if (redirigirSiSinSesion(r)) return;
     data = await r.json();
     if (!r.ok) throw new Error(data.detail || "No se pudo iniciar el proceso.");
   } catch (error) {
@@ -842,6 +1002,7 @@ async function descargarResumen() {
       }),
       signal: AbortSignal.timeout(TIEMPO_SOLICITUD_MS),
     });
+    if (redirigirSiSinSesion(r)) return;
     if (!r.ok) throw new Error("No se pudo descargar el resumen. Volvé a intentar.");
     const url = URL.createObjectURL(await r.blob());
     const hoy = new Date();
@@ -856,6 +1017,8 @@ async function descargarResumen() {
     enlace.click();
     enlace.remove();
     setTimeout(() => URL.revokeObjectURL(url), 30_000);
+    mensaje.textContent = "Informe guardado en «Mis informes guardados» ✓";
+    cargarInformes();
   } catch (error) {
     mensaje.textContent = error.name === "TimeoutError"
       ? "El servidor tardó demasiado en preparar el resumen. Volvé a intentar."
@@ -870,6 +1033,7 @@ async function pollear(limite = Date.now() + TIEMPO_ETAPA_MS) {
   try {
     const r = await fetch("/procesos/" + pid, {
       signal: AbortSignal.timeout(TIEMPO_SOLICITUD_MS) });
+    if (redirigirSiSinSesion(r)) return;
     if (r.status === 404) throw new Error("El servidor ya no encuentra el proceso. Volvé a iniciarlo.");
     if (!r.ok) throw new Error("No se pudo consultar el proceso. Revisá la conexión con el servidor.");
     s = await r.json();
@@ -929,6 +1093,7 @@ async function responder(rapida) {
       method: "POST", headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ respuesta: texto }),
       signal: AbortSignal.timeout(TIEMPO_SOLICITUD_MS) });
+    if (redirigirSiSinSesion(r)) return;
     if (!r.ok) { const data = await r.json(); throw new Error(data.detail || "No se pudo enviar la respuesta."); }
   } catch (error) {
     mostrarError(error.name === "TimeoutError" ? "El servidor no confirmó la recepción de tu respuesta a tiempo." : error.message);

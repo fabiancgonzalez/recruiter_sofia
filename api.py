@@ -1,6 +1,10 @@
 """
 API del sistema reclutador multiagente (v2).
 
+Autenticacion (cookie de sesion; todas las rutas de trabajo la requieren):
+POST /registro /login /logout   {"username", "password"}
+GET  /me                        usuario actual
+
 POST /procesos              {"puesto", "caracteristicas", "cvs": [{nombre, texto}],
                              "supervisor_rol", "supervisor_prompt",
                              "reclutador_rol", "reclutador_prompt",
@@ -9,6 +13,11 @@ POST /cvs/pdf               multipart: files=[.pdf...] -> [{"nombre", "texto"}]
 GET  /procesos/{pid}        estado + shortlist/preguntas cuando esta en pausa
 POST /procesos/{pid}/respuesta  {"respuesta": "si" | "ajustes..."}
 POST /procesos/{pid}/resumen    {"seleccion": [0, ...], "notas": "..."} -> .docx
+                                (ademas guarda el informe para el usuario)
+
+GET  /informes              informes guardados del usuario
+GET  /informes/{id}/docx    regenera el .docx de un informe guardado
+DELETE /informes/{id}       elimina un informe guardado
 """
 import os, io, asyncio, uuid, logging, re
 from contextlib import asynccontextmanager
@@ -19,7 +28,7 @@ from zipfile import ZIP_DEFLATED, ZipFile
 from dotenv import load_dotenv
 load_dotenv()
 
-from fastapi import FastAPI, HTTPException, UploadFile, File
+from fastapi import Depends, FastAPI, HTTPException, Request, UploadFile, File
 from fastapi.responses import HTMLResponse, RedirectResponse, Response
 from pydantic import BaseModel, StrictInt
 from openai import APITimeoutError, AuthenticationError, NotFoundError, PermissionDeniedError, RateLimitError
@@ -27,6 +36,7 @@ from openai import APITimeoutError, AuthenticationError, NotFoundError, Permissi
 from langchain_core.messages import AIMessage
 from langgraph.types import Command
 from graph_factory import PROVIDER, build_graph, mensaje_inicial, model
+import auth
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
@@ -35,8 +45,53 @@ async def lifespan(app: FastAPI):
     yield
 
 app = FastAPI(title="Reclutador multiagente", version="2.0", lifespan=lifespan)
+auth.init_db()
 PROCESOS: dict = {}
 log = logging.getLogger("uvicorn.error")
+
+
+# ---------------- autenticacion ----------------
+class Credenciales(BaseModel):
+    username: str
+    password: str
+
+def _set_cookie_sesion(response: Response, token: str):
+    response.set_cookie(
+        "sesion", token, httponly=True, samesite="lax",
+        max_age=auth.SESION_DIAS * 24 * 3600)
+
+def usuario_actual(request: Request) -> dict:
+    usuario = auth.usuario_por_sesion(request.cookies.get("sesion"))
+    if not usuario:
+        raise HTTPException(401, "Iniciá sesión para continuar")
+    return usuario
+
+@app.post("/registro", status_code=201)
+def registrarse(body: Credenciales, response: Response):
+    try:
+        usuario_id = auth.crear_usuario(body.username, body.password)
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+    _set_cookie_sesion(response, auth.crear_sesion(usuario_id))
+    return {"usuario": body.username.strip()}
+
+@app.post("/login")
+def iniciar_sesion(body: Credenciales, response: Response):
+    usuario_id = auth.verificar_usuario(body.username, body.password)
+    if usuario_id is None:
+        raise HTTPException(401, "Usuario o contraseña incorrectos")
+    _set_cookie_sesion(response, auth.crear_sesion(usuario_id))
+    return {"usuario": body.username.strip()}
+
+@app.post("/logout")
+def cerrar_sesion(request: Request, response: Response):
+    auth.cerrar_sesion(request.cookies.get("sesion"))
+    response.delete_cookie("sesion")
+    return {"estado": "sesión cerrada"}
+
+@app.get("/me")
+def quien_soy(usuario: dict = Depends(usuario_actual)):
+    return usuario
 
 
 def _run_background(graph, *args, proc, pid: str, fase: str):
@@ -166,7 +221,8 @@ class NuevoProceso(BaseModel):
     entrevistador_rol: str = "Entrevistador Tecnico S3"
     entrevistador_prompt: str = (
         "Sos el Entrevistador Tecnico de S3. Trabajas sobre el shortlist aprobado por el humano "
-        "y los CVs originales. Tu objetivo es validar con evidencia competencias tecnicas y "
+        "y las fichas de evaluacion que el reclutador armo para cada candidato. "
+        "Tu objetivo es validar con evidencia competencias tecnicas y "
         "conductuales, sin repetir lo que ya esta claro en el CV. "
         "Para cada candidato seleccionado genera: "
         "1) 5 preguntas tecnicas personalizadas, ancladas a su stack y a los proyectos que "
@@ -225,7 +281,8 @@ def _resumen_docx(puesto: str, nombres: list[str], notas: str, resultado: str) -
 
 # ---------------- PDF -> texto ----------------
 @app.post("/cvs/pdf")
-async def pdf_a_texto(files: list[UploadFile] = File(...)):
+async def pdf_a_texto(files: list[UploadFile] = File(...),
+                      usuario: dict = Depends(usuario_actual)):
     """Recibe PDFs y devuelve el texto extraido (para precargar en el panel)."""
     from pypdf import PdfReader
     resultados = []
@@ -269,10 +326,18 @@ def _snapshot(graph, config) -> dict:
 def home():
     return RedirectResponse("/panel")
 
+@app.api_route("/login", methods=["GET", "HEAD"], response_class=HTMLResponse, include_in_schema=False)
+def pagina_login(request: Request):
+    if auth.usuario_por_sesion(request.cookies.get("sesion")):
+        return RedirectResponse("/panel")
+    return Path(__file__).with_name("frontend").joinpath("login.html").read_text(encoding="utf-8")
+
 @app.api_route("/panel", methods=["GET", "HEAD"], response_class=HTMLResponse, include_in_schema=False)
 @app.api_route("/panel/", methods=["GET", "HEAD"], response_class=HTMLResponse, include_in_schema=False)
 @app.api_route("/panel/index.html", methods=["GET", "HEAD"], response_class=HTMLResponse, include_in_schema=False)
-def panel() -> str:
+def panel(request: Request):
+    if not auth.usuario_por_sesion(request.cookies.get("sesion")):
+        return RedirectResponse("/login")
     plantilla = Path(__file__).with_name("frontend").joinpath("index.html").read_text(encoding="utf-8")
     return re.sub(
         r"\{\{ (\w+) \}\}",
@@ -280,10 +345,14 @@ def panel() -> str:
         plantilla,
     )
 
+MAX_CVS = 15
+
 @app.post("/procesos")
-async def crear_proceso(body: NuevoProceso):
+async def crear_proceso(body: NuevoProceso, usuario: dict = Depends(usuario_actual)):
     if not body.cvs:
         raise HTTPException(400, "Carga al menos un CV")
+    if len(body.cvs) > MAX_CVS:
+        raise HTTPException(400, f"Carga hasta {MAX_CVS} CVs por proceso")
     cfg = {
         "supervisor_prompt": f"Rol: {body.supervisor_rol}\n\n{body.supervisor_prompt}",
         "reclutador_rol": body.reclutador_rol,
@@ -295,48 +364,83 @@ async def crear_proceso(body: NuevoProceso):
     config = {"configurable": {"thread_id": str(uuid.uuid4())}}
     pid = config["configurable"]["thread_id"][:8]
     PROCESOS[pid] = {"graph": graph, "config": config, "puesto": body.puesto,
+                    "usuario_id": usuario["id"],
                     "nombres": [cv.nombre for cv in body.cvs]}
     data = {"puesto": body.puesto, "caracteristicas": body.caracteristicas,
             "cvs": [c.model_dump() for c in body.cvs]}
-    _run_background(graph, {"messages": [mensaje_inicial(data)]}, config,
+    _run_background(graph, {"messages": [mensaje_inicial(data)],
+                            "puesto": body.puesto,
+                            "caracteristicas": body.caracteristicas,
+                            "cvs": data["cvs"]}, config,
                     proc=PROCESOS[pid], pid=pid, fase="screening")
     return {"pid": pid, "estado": "iniciado (pausara en la aprobacion del shortlist)"}
 
-@app.get("/procesos/{pid}")
-def estado_proceso(pid: str):
+def _proceso_propio(pid: str, usuario_id: int) -> dict:
     p = PROCESOS.get(pid)
-    if not p:
+    if not p or p.get("usuario_id") != usuario_id:
         raise HTTPException(404, "pid no encontrado")
+    return p
+
+def _estado_actual(p: dict, pid: str) -> dict:
     if p.get("error"):
         return {"pid": pid, "estado": "error", "error": p["error"],
                 "nodo_actual": [], "total_mensajes": 0, "pendiente_aprobacion": False}
     if p.get("running"):
         return {"pid": pid, "estado": "trabajando", "nodo_actual": [],
                 "total_mensajes": 0, "pendiente_aprobacion": False}
-    snap = _snapshot(p["graph"], p["config"])
-    return {"pid": pid, **snap}
+    return {"pid": pid, **_snapshot(p["graph"], p["config"])}
+
+@app.get("/procesos/{pid}")
+def estado_proceso(pid: str, usuario: dict = Depends(usuario_actual)):
+    return _estado_actual(_proceso_propio(pid, usuario["id"]), pid)
 
 @app.post("/procesos/{pid}/resumen", response_class=Response,
           responses={200: {"content": {DOCX_MIME: {}}}})
-def descargar_resumen(pid: str, body: ResumenWord):
-    proceso = estado_proceso(pid)
+def descargar_resumen(pid: str, body: ResumenWord, usuario: dict = Depends(usuario_actual)):
+    p = _proceso_propio(pid, usuario["id"])
+    proceso = _estado_actual(p, pid)
     if proceso["estado"] != "finalizado":
         raise HTTPException(409, "El resumen está disponible cuando finaliza el proceso.")
-    p = PROCESOS[pid]
     nombres = p["nombres"]
     indices = body.seleccion
     if len(set(indices)) != len(indices) or any(not 0 <= i < len(nombres) for i in indices):
         raise HTTPException(400, "La selección contiene candidatos repetidos o que no pertenecen al proceso.")
-    contenido = _resumen_docx(p["puesto"], [nombres[i] for i in indices], body.notas, proceso["resultado"])
+    seleccionados = [nombres[i] for i in indices]
+    contenido = _resumen_docx(p["puesto"], seleccionados, body.notas, proceso["resultado"])
+    auth.guardar_informe(usuario["id"], pid, p["puesto"], seleccionados,
+                         body.notas, proceso["resultado"])
     return Response(contenido, media_type=DOCX_MIME, headers={"Cache-Control": "no-store"})
 
 @app.post("/procesos/{pid}/respuesta")
-async def responder(pid: str, body: Respuesta):
-    p = PROCESOS.get(pid)
-    if not p:
-        raise HTTPException(404, "pid no encontrado")
+async def responder(pid: str, body: Respuesta, usuario: dict = Depends(usuario_actual)):
+    p = _proceso_propio(pid, usuario["id"])
     if p.get("running") or p.get("error") or not _snapshot(p["graph"], p["config"])["pendiente_aprobacion"]:
         raise HTTPException(409, "No hay aprobacion pendiente")
     _run_background(p["graph"], Command(resume=body.respuesta), p["config"],
                     proc=p, pid=pid, fase="continuación")
     return {"pid": pid, "estado": "continuando (entrevistador trabajando)"}
+
+# ---------------- informes guardados ----------------
+@app.get("/informes")
+def informes(usuario: dict = Depends(usuario_actual)):
+    return {"informes": auth.listar_informes(usuario["id"])}
+
+@app.get("/informes/{informe_id}/docx", response_class=Response,
+         responses={200: {"content": {DOCX_MIME: {}}}})
+def descargar_informe(informe_id: int, usuario: dict = Depends(usuario_actual)):
+    informe = auth.obtener_informe(usuario["id"], informe_id)
+    if not informe:
+        raise HTTPException(404, "informe no encontrado")
+    contenido = _resumen_docx(informe["puesto"], informe["seleccion"],
+                              informe["notas"], informe["resultado"])
+    puesto = re.sub(r'[<>:"/\\|?*\x00-\x1f]', "-", informe["puesto"])[:100].strip(". ") \
+        or "informe"
+    return Response(contenido, media_type=DOCX_MIME, headers={
+        "Cache-Control": "no-store",
+        "Content-Disposition": f'attachment; filename="{puesto}.docx"'})
+
+@app.delete("/informes/{informe_id}", status_code=204)
+def eliminar_informe(informe_id: int, usuario: dict = Depends(usuario_actual)):
+    if not auth.borrar_informe(usuario["id"], informe_id):
+        raise HTTPException(404, "informe no encontrado")
+    return Response(status_code=204)

@@ -1,0 +1,222 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Iniciar sesión — Reclutador multiagente</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  :root, [data-theme="dark"] {
+    --bg-1: #0d0b14;
+    --bg-2: #14101f;
+    --bg-radial-1: #1e1633;
+    --bg-radial-3: #1a1024;
+    --text: #ece9f5;
+    --text-muted: #a39db8;
+    --border: #2e2840;
+    --input-bg: #0c0a12;
+    --shadow: 0 8px 30px rgba(0,0,0,.45);
+    --violeta: #c4b5fd;
+  }
+  [data-theme="light"] {
+    --bg-1: #fdf9f3;
+    --bg-2: #f3eefb;
+    --bg-radial-1: #fce7f3;
+    --bg-radial-3: #fef3c7;
+    --text: #2a2340;
+    --text-muted: #6b6383;
+    --border: #ddd6ec;
+    --input-bg: #ffffff;
+    --shadow: 0 6px 24px rgba(80,60,120,.12);
+    --violeta: #7c3aed;
+  }
+  body {
+    font-family: 'Inter', system-ui, -apple-system, sans-serif;
+    background:
+      radial-gradient(ellipse at 10% 0%, var(--bg-radial-1) 0%, transparent 50%),
+      radial-gradient(ellipse at 50% 100%, var(--bg-radial-3) 0%, transparent 60%),
+      linear-gradient(180deg, var(--bg-1), var(--bg-2));
+    color: var(--text);
+    min-height: 100vh;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 2rem 1rem;
+    line-height: 1.5;
+    background-attachment: fixed;
+    transition: background .5s ease, color .3s ease;
+  }
+  main { width: 100%; max-width: 420px; }
+  h1 {
+    font-size: 1.7rem;
+    font-weight: 800;
+    background: linear-gradient(90deg, #8b5cf6, #f59e0b, #34d399, #f472b6);
+    background-size: 200% auto;
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent;
+    margin-bottom: .3rem;
+    letter-spacing: -.02em;
+  }
+  .sub { color: var(--text-muted); font-size: .9rem; margin-bottom: 1.6rem; }
+  .card {
+    border-radius: 16px;
+    box-shadow: var(--shadow);
+    border: 1px solid var(--border);
+    background: linear-gradient(145deg, #1a1526, #15111e);
+    padding: 1.5rem;
+    animation: fadeIn .45s ease both;
+  }
+  [data-theme="light"] .card { background: linear-gradient(145deg, #f8f4ff, #efe9fb); }
+  @keyframes fadeIn { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: translateY(0); } }
+  .tabs { display: flex; gap: .5rem; margin-bottom: 1.1rem; }
+  .tabs button {
+    flex: 1;
+    padding: .55rem;
+    border-radius: 10px;
+    border: 1px solid var(--border);
+    background: transparent;
+    color: var(--text-muted);
+    font-weight: 600;
+    font-size: .9rem;
+    font-family: inherit;
+    cursor: pointer;
+    transition: all .28s;
+  }
+  .tabs button.activo {
+    background: linear-gradient(135deg, #8b5cf6, #f472b6);
+    color: #fff;
+    border-color: transparent;
+  }
+  label {
+    display: block;
+    font-size: .74rem; font-weight: 600;
+    color: var(--text-muted);
+    margin: .8rem 0 .3rem;
+    text-transform: uppercase; letter-spacing: .05em;
+  }
+  input[type=text], input[type=password] {
+    width: 100%;
+    padding: .65rem .8rem;
+    border-radius: 10px;
+    border: 1px solid var(--border);
+    background: var(--input-bg);
+    color: var(--text);
+    font-size: .9rem;
+    font-family: inherit;
+    transition: border-color .28s, box-shadow .28s, background .5s;
+  }
+  input:focus {
+    outline: none;
+    border-color: #8b5cf6;
+    box-shadow: 0 0 0 3px #8b5cf633;
+  }
+  .btn-primario {
+    width: 100%;
+    margin-top: 1.2rem;
+    padding: .7rem;
+    border: 0; border-radius: 10px;
+    cursor: pointer;
+    font-weight: 600; font-size: .95rem;
+    font-family: inherit;
+    background: linear-gradient(135deg, #8b5cf6, #f472b6);
+    color: #fff;
+    box-shadow: 0 4px 16px #8b5cf644;
+    transition: all .28s;
+  }
+  .btn-primario:hover { box-shadow: 0 6px 22px #8b5cf666; filter: brightness(1.08); }
+  .btn-primario:disabled { opacity: .4; cursor: not-allowed; }
+  .estado { font-size: .85rem; color: #f472b6; margin-top: .7rem; min-height: 1.2em; }
+  .theme-toggle {
+    position: fixed; top: 1.25rem; right: 1.25rem;
+    display: inline-flex; align-items: center; gap: .5rem;
+    padding: .55rem .9rem; border-radius: 999px;
+    border: 1px solid var(--border);
+    background: var(--input-bg);
+    color: var(--text); cursor: pointer;
+    font-size: .85rem; font-weight: 600; font-family: inherit;
+    box-shadow: var(--shadow);
+  }
+</style>
+</head>
+<body data-theme="dark">
+  <button class="theme-toggle" onclick="toggleTheme()" aria-label="Cambiar tema">
+    <span id="theme-label">Oscuro</span> <span id="knob">🌙</span>
+  </button>
+  <main>
+    <h1>Reclutador multiagente</h1>
+    <p class="sub">Iniciá sesión para guardar tus selecciones e informes de cada proceso.</p>
+    <div class="card">
+      <div class="tabs" role="tablist">
+        <button id="tab-login" class="activo" role="tab" aria-selected="true" onclick="cambiarTab('login')">Iniciar sesión</button>
+        <button id="tab-registro" role="tab" aria-selected="false" onclick="cambiarTab('registro')">Crear cuenta</button>
+      </div>
+      <form id="form-auth">
+        <label for="username">Usuario</label>
+        <input type="text" id="username" autocomplete="username" required minlength="3" maxlength="40">
+        <label for="password">Contraseña</label>
+        <input type="password" id="password" autocomplete="current-password" required minlength="6">
+        <button type="submit" class="btn-primario" id="btn-enviar">Entrar</button>
+        <p class="estado" id="msg" role="alert"></p>
+      </form>
+    </div>
+  </main>
+<script>
+let modo = "login";
+
+function toggleTheme() {
+  const body = document.body;
+  const nuevo = body.getAttribute('data-theme') === 'dark' ? 'light' : 'dark';
+  body.setAttribute('data-theme', nuevo);
+  document.getElementById('theme-label').textContent = nuevo === 'dark' ? 'Oscuro' : 'Claro';
+  document.getElementById('knob').textContent = nuevo === 'dark' ? '🌙' : '☀️';
+  try { localStorage.setItem('theme', nuevo); } catch(e) {}
+}
+(function initTheme() {
+  let guardado = null;
+  try { guardado = localStorage.getItem('theme'); } catch(e) {}
+  if (guardado === 'light' || guardado === 'dark') {
+    document.body.setAttribute('data-theme', guardado);
+    document.getElementById('theme-label').textContent = guardado === 'dark' ? 'Oscuro' : 'Claro';
+    document.getElementById('knob').textContent = guardado === 'dark' ? '🌙' : '☀️';
+  }
+})();
+
+function cambiarTab(nuevo) {
+  modo = nuevo;
+  document.getElementById("tab-login").classList.toggle("activo", modo === "login");
+  document.getElementById("tab-registro").classList.toggle("activo", modo === "registro");
+  document.getElementById("tab-login").setAttribute("aria-selected", modo === "login");
+  document.getElementById("tab-registro").setAttribute("aria-selected", modo === "registro");
+  document.getElementById("btn-enviar").textContent = modo === "login" ? "Entrar" : "Crear cuenta";
+  document.getElementById("password").autocomplete = modo === "login" ? "current-password" : "new-password";
+  document.getElementById("msg").textContent = "";
+}
+
+document.getElementById("form-auth").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const boton = document.getElementById("btn-enviar");
+  const msg = document.getElementById("msg");
+  boton.disabled = true;
+  msg.textContent = "";
+  try {
+    const r = await fetch(modo === "login" ? "/login" : "/registro", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        username: document.getElementById("username").value,
+        password: document.getElementById("password").value,
+      }),
+    });
+    const data = await r.json();
+    if (!r.ok) throw new Error(data.detail || "No se pudo completar la operación.");
+    window.location.href = "/panel";
+  } catch (error) {
+    msg.textContent = error.message;
+  } finally {
+    boton.disabled = false;
+  }
+});
+</script>
+</body>
+</html>

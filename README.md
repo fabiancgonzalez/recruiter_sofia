@@ -4,6 +4,37 @@ Equipo: Supervisor Recruiter -> Reclutador (screening CVs vs puesto)
 -> [pausa humana: aprobar shortlist] -> Entrevistador (preguntas
 personalizadas por candidato) -> fin.
 
+El screening usa un esquema map-reduce para no saturar el contexto del
+modelo: el reclutador analiza cada CV en una llamada individual (hasta 15
+CVs, con concurrencia limitada configurable via `CONCURRENCIA_ANALISIS`,
+por defecto 4) y redacta una ficha breve por candidato; luego sintetiza el
+ranking y el shortlist a partir de esas fichas, sin reenviar los CVs
+crudos. Las fichas quedan en el estado del grafo: si el humano pide
+ajustes, no se vuelven a analizar los CVs. El entrevistador trabaja sobre
+el shortlist aprobado y las fichas. Asi, las caracteristicas del puesto
+pueden tener miles de caracteres y los CVs pueden ser largos sin superar
+los limites del proveedor.
+
+Cada llamada al modelo tiene un timeout de 120 segundos
+(`MODEL_TIMEOUT_SECONDS`) y se reintenta hasta 3 veces con espera
+progresiva ante timeouts o limites de velocidad transitorios
+(`INTENTOS_LLM`, `REINTENTO_ESPERA_BASE`). Si el analisis de un CV falla
+definitivamente, el proceso continua con el resto y marca ese CV para
+revision manual; solo se reporta error si fallan todos.
+
+## Cuentas e informes guardados
+La app pide iniciar sesion (`/login`, con opcion de crear cuenta) para usar
+el panel y la API. Las contraseñas se guardan hasheadas con PBKDF2 y la
+sesion viaja en una cookie httponly de 7 dias (`SESION_DIAS`). Los datos de
+usuarios, sesiones e informes se guardan en `reclutador.sqlite`
+(configurable con `APP_DB`).
+
+Cada proceso pertenece al usuario que lo inicio: nadie puede ver ni
+continuar el proceso de otra cuenta. Al descargar el resumen en Word, el
+informe (puesto, candidatos seleccionados, notas y resultado) queda
+guardado automaticamente y se puede consultar, volver a descargar o
+eliminar desde «Mis informes guardados» en el panel.
+
 Roles y prompts de los 3 agentes editables desde el panel; el grafo se
 construye dinamico por proceso con build_graph(cfg). El supervisor enruta
 al inicio; al terminar el entrevistador, no se vuelve a consultar al supervisor.
@@ -52,12 +83,15 @@ volvé a desplegar. Generá un dominio público y abrí `/panel`.
 Si una etapa no termina, abrí **Deploy Logs** del servicio y buscá `Proceso`
 o el ID que muestra el panel. El servidor registra el inicio, la duración y
 el tipo de fallo de cada etapa, sin incluir CVs ni claves. Las solicitudes
-al modelo tienen un timeout de 60 segundos y no se reintentan automáticamente.
+al modelo tienen un timeout de 120 segundos y se reintentan ante timeouts
+o límites de velocidad transitorios (ver la sección anterior).
 
 El disco del contenedor es efímero. Para conservar los checkpoints entre
 despliegues, montá un volumen, por ejemplo en `/data`, y configurá
-`CHECKPOINT_DB=/data/checkpoints_reclutador.sqlite`. Esto conserva los
-checkpoints, pero no recupera los procesos activos en memoria tras un reinicio.
+`CHECKPOINT_DB=/data/checkpoints_reclutador.sqlite` y
+`APP_DB=/data/reclutador.sqlite` (esta última conserva usuarios, sesiones e
+informes guardados). Esto conserva los checkpoints e informes, pero no
+recupera los procesos activos en memoria tras un reinicio.
 
 ## Deteccion de FastAPI en Vercel
 `pyproject.toml` declara `api:app` como entrypoint para evitar el error
@@ -107,31 +141,40 @@ del modelo en tu cuenta. Las variables del entorno tienen prioridad sobre `.env`
 
 ## Uso
     http://localhost:8000/panel
+    0. crear cuenta o iniciar sesion (redirige a /login si no hay sesion)
     1. editar roles/prompts del supervisor, recruiter y entrevistador
     2. completar puesto y caracteristicas
-    3. cargar CVs: pegar texto, subir .txt/.md, o subir PDF (extraccion
-       con pypdf via POST /cvs/pdf)
+    3. cargar hasta 15 CVs: pegar texto, subir .txt/.md, o subir PDF
+       (extraccion con pypdf via POST /cvs/pdf)
     4. iniciar -> revisar el análisis y seleccionar uno o más candidatos en la grilla,
        sin límite. La papelera quita de la grilla sin borrar el CV ni alterar el análisis
     5. opcionalmente abrir un borrador de correo o un evento editable de
        Google Calendar; completar destinatario o fecha y confirmar manualmente
     6. aprobar shortlist o pedir ajustes -> ver preguntas y candidatos seleccionados.
        Descargar resumen en Word guarda la selección, las notas y el resultado generado
-       como «Nombre del puesto - AAAA-MM-DD.docx»
+       como «Nombre del puesto - AAAA-MM-DD.docx» y además deja el informe guardado
+       en «Mis informes guardados» para consultarlo o re-descargarlo después
 
 ## API
+    POST /registro /login /logout   autenticacion (cookie de sesion)
+    GET  /me                        usuario actual
     POST /procesos            crear proceso (JSON, ver api.py)
     POST /cvs/pdf             multipart files=[pdf...] -> [{nombre, texto}]
     GET  /procesos/{pid}      estado / shortlist / resultado
     POST /procesos/{pid}/respuesta   {"respuesta": "si" | "ajustes..."}
     POST /procesos/{pid}/resumen     {"seleccion": [0, ...], "notas": "..."} -> .docx
+    GET  /informes            informes guardados del usuario
+    GET  /informes/{id}/docx  re-descargar un informe guardado
+    DELETE /informes/{id}     eliminar un informe guardado
 
 Para descargar el resumen por API, el proceso debe haber finalizado. `seleccion`
 contiene índices de los CVs cargados (el primero es 0); también puede estar vacía.
 
 ## Notas
 - PDFs escaneados (sin capa de texto) dan error 400 con mensaje claro.
-- Persistencia en checkpoints_reclutador.sqlite por thread_id.
+- Maximo 15 CVs por proceso (POST /procesos devuelve 400 si se supera).
+- Persistencia en checkpoints_reclutador.sqlite por thread_id; las fichas
+  de evaluacion de cada CV tambien quedan checkpointeadas.
 - Si OpenAI informa que no hay créditos, revisá la facturación de la cuenta
   utilizada por `OPENAI_API_KEY` y reiniciá el proceso desde el panel.
   Los CVs y la configuración permanecen cargados al volver a editar.
