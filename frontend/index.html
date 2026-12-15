@@ -514,6 +514,17 @@
     </div>
   </div>
 
+  <div class="card">
+    <div class="card-header" role="button" tabindex="0" aria-expanded="false" aria-controls="body-procesos" onclick="toggleCard(this)">
+      <span class="icon">📁</span>
+      <h2>Mis procesos guardados</h2>
+      <span class="chevron">▾</span>
+    </div>
+    <div class="card-body" id="body-procesos"><div class="inner">
+      <div id="lista-procesos"></div><div class="estado" id="msg-procesos" role="status"></div>
+    </div></div>
+  </div>
+
   <!-- ================= EQUIPO ================= -->
   <div class="card" id="card-config">
     <div class="card-header" role="button" tabindex="0" aria-expanded="true" aria-controls="body-config" onclick="toggleCard(this)">
@@ -840,6 +851,41 @@ async function cargarInformes() {
   }
 }
 
+async function cargarProcesos() {
+  const lista = document.getElementById("lista-procesos");
+  const msg = document.getElementById("msg-procesos");
+  try {
+    const r = await fetch("/procesos");
+    if (redirigirSiSinSesion(r)) return;
+    if (!r.ok) throw new Error("No se pudieron cargar los procesos.");
+    const { procesos } = await r.json();
+    lista.replaceChildren();
+    msg.textContent = procesos.length ? "" : "Todavía no hay procesos guardados.";
+    procesos.forEach(proceso => {
+      const item = document.createElement("div"); item.className = "informe-item";
+      const titulo = document.createElement("strong"); titulo.textContent = proceso.puesto;
+      const meta = document.createElement("div"); meta.className = "meta";
+      meta.textContent = formatearFecha(proceso.creado_en);
+      const abrir = document.createElement("button"); abrir.type = "button";
+      abrir.className = "btn-mini"; abrir.textContent = "Abrir proceso";
+      abrir.addEventListener("click", async () => {
+        try { await guardarRevisionPendiente(); }
+        catch (error) { msg.textContent = `No se guardó la revisión anterior: ${error.message}`; return; }
+        revisionActiva = false;
+        pid = proceso.pid; puestoProceso = proceso.puesto; analisisPorIndice = [];
+        mostrarCandidatos(proceso.nombres.map(nombre => ({nombre})));
+        ["card-config", "card-puesto", "card-cvs", "card-inicio", "card-aprobacion", "card-final"].forEach(id => document.getElementById(id).classList.add("hidden"));
+        document.getElementById("acciones-error").classList.add("hidden");
+        document.getElementById("msg-error").textContent = "";
+        document.getElementById("card-progreso").classList.remove("hidden");
+        try { await cargarRevision(); pollear(); }
+        catch (error) { mostrarError(`No se pudo cargar la revisión guardada: ${error.message}`); }
+      });
+      item.append(titulo, meta, abrir); lista.appendChild(item);
+    });
+  } catch (error) { msg.textContent = error.message; }
+}
+
 (async function cargarSesion() {
   try {
     const r = await fetch("/me");
@@ -847,6 +893,7 @@ async function cargarInformes() {
     const usuario = await r.json();
     document.getElementById("usuario-actual").textContent = usuario.username;
     cargarInformes();
+    cargarProcesos();
   } catch (e) {
     window.location.href = "/login";
   }
@@ -887,6 +934,8 @@ document.addEventListener("keydown", (e) => {
 /* ---------- Proceso ---------- */
 let pid = null;
 let puestoProceso = "";
+let revisionActiva = false, descartadosRevision = new Set(), revisionTimer = null;
+let revisionPendiente = null, revisionQueue = Promise.resolve(), revisionEscribiendo = 0, revisionSequence = 0;
 const TIEMPO_SOLICITUD_MS = 15_000;
 // El análisis es CV por CV: con 15 CVs la etapa de screening puede llevar varios minutos.
 const TIEMPO_ETAPA_MS = 900_000;
@@ -931,6 +980,8 @@ function coleccionarCVs() {
 }
 
 async function iniciar() {
+  try { await guardarRevisionPendiente(); }
+  catch (error) { document.getElementById("msg-inicio").textContent = `No se guardó la revisión anterior: ${error.message}`; return; }
   const cvs = coleccionarCVs();
   if (cvs.length === 0) { document.getElementById("msg-inicio").textContent = "Cargá al menos un CV"; return; }
   if (cvs.length > MAX_CVS) { document.getElementById("msg-inicio").textContent = `Cargá hasta ${MAX_CVS} CVs por proceso (tenés ${cvs.length}).`; return; }
@@ -960,9 +1011,12 @@ async function iniciar() {
     return;
   }
   pid = data.pid;
+  cargarProcesos();
   puestoProceso = body.puesto;
   analisisPorIndice = [];
+  revisionActiva = false; descartadosRevision = new Set();
   mostrarCandidatos(cvs);
+  revisionActiva = true;
   ["card-config", "card-puesto", "card-cvs", "card-inicio"].forEach(id => document.getElementById(id).classList.add("hidden"));
   document.getElementById("card-progreso").classList.remove("hidden");
   pollear();
@@ -973,6 +1027,7 @@ function mostrarCandidatos(cvs) {
   filas.replaceChildren();
   cvs.forEach((cv, indice) => {
     const fila = document.createElement("tr");
+    fila.dataset.indice = indice;
     const nombre = document.createElement("th");
     nombre.scope = "row"; nombre.textContent = cv.nombre;
     const celda = document.createElement("td");
@@ -986,7 +1041,7 @@ function mostrarCandidatos(cvs) {
     textoEtiqueta.id = `${opcion.id}-accion`;
     nombre.id = `${opcion.id}-nombre`;
     opcion.setAttribute("aria-labelledby", `${textoEtiqueta.id} ${nombre.id}`);
-    opcion.addEventListener("change", actualizarSeleccionFinal);
+    opcion.addEventListener("change", () => { actualizarSeleccionFinal(); programarRevision(); });
     etiqueta.append(opcion, textoEtiqueta);
     celda.appendChild(etiqueta);
 
@@ -1010,7 +1065,9 @@ function mostrarCandidatos(cvs) {
     descartar.addEventListener("click", () => {
       const vecina = fila.nextElementSibling || fila.previousElementSibling;
       fila.remove();
+      descartadosRevision.add(indice);
       actualizarSeleccionFinal();
+      programarRevision();
       document.getElementById("estado-candidatos").textContent = filas.rows.length
         ? `${cv.nombre}: fuera de la lista de revisión.`
         : "Ya no quedan candidatos en la lista de revisión.";
@@ -1026,6 +1083,58 @@ function mostrarCandidatos(cvs) {
   document.getElementById("msg-word").textContent = "";
   actualizarSeleccionFinal();
 }
+
+function programarRevision() {
+  if (!revisionActiva || !pid) return;
+  revisionPendiente = {pid, secuencia: ++revisionSequence, datos: {
+    seleccion: candidatosSeleccionados().map(c => c.indice),
+    descartados: [...descartadosRevision],
+    notas: document.getElementById("resumen-compartir").value,
+  }};
+  clearTimeout(revisionTimer);
+  revisionTimer = setTimeout(() => guardarRevisionPendiente().catch(error => {
+    document.getElementById("estado-candidatos").textContent = `No se guardó la revisión: ${error.message}`;
+  }), 700);
+}
+
+async function guardarRevisionPendiente() {
+  clearTimeout(revisionTimer);
+  const pendiente = revisionPendiente;
+  if (!pendiente) return revisionQueue;
+  revisionPendiente = null;
+  revisionEscribiendo++;
+  revisionQueue = revisionQueue.catch(() => {}).then(async () => {
+    const r = await fetch(`/procesos/${pendiente.pid}/revision`, {
+      method: "PUT", headers: {"Content-Type": "application/json"},
+      body: JSON.stringify(pendiente.datos)
+    });
+    if (redirigirSiSinSesion(r)) throw new Error("Iniciá sesión nuevamente.");
+    if (!r.ok) throw new Error("No se pudo guardar la revisión.");
+  });
+  try { await revisionQueue; }
+  catch (error) { if (!revisionPendiente && pendiente.secuencia === revisionSequence) revisionPendiente = pendiente; throw error; }
+  finally { revisionEscribiendo--; }
+}
+
+async function cargarRevision() {
+  const r = await fetch(`/procesos/${pid}/revision`);
+  if (redirigirSiSinSesion(r)) throw new Error("Iniciá sesión nuevamente.");
+  if (!r.ok) throw new Error("No se pudo consultar la revisión.");
+  const revision = await r.json();
+  descartadosRevision = new Set(revision.descartados);
+  document.querySelectorAll("#filas-candidatos tr").forEach(fila => {
+    const indice = Number(fila.dataset.indice);
+    if (descartadosRevision.has(indice)) fila.remove();
+    else fila.querySelector('input[name="candidato"]').checked = revision.seleccion.includes(indice);
+  });
+  document.getElementById("resumen-compartir").value = revision.notas;
+  actualizarSeleccionFinal(); revisionActiva = true;
+}
+
+document.getElementById("resumen-compartir").addEventListener("input", programarRevision);
+window.addEventListener("beforeunload", event => {
+  if (revisionPendiente || revisionEscribiendo) { event.preventDefault(); event.returnValue = ""; }
+});
 
 function candidatosSeleccionados() {
   return [...document.querySelectorAll('#filas-candidatos input:checked')].map(opcion => ({

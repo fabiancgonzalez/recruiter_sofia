@@ -25,12 +25,15 @@ revision manual; solo se reporta error si fallan todos.
 ## Cuentas e informes guardados
 La app pide iniciar sesion (`/login`, con opcion de crear cuenta) para usar
 el panel y la API. Las contraseñas se guardan hasheadas con PBKDF2 y la
-sesion viaja en una cookie httponly de 7 dias (`SESION_DIAS`). Los datos de
-usuarios, sesiones e informes se guardan en `reclutador.sqlite`
-(configurable con `APP_DB`).
+sesion viaja en una cookie httponly de 7 dias (`SESION_DIAS`). Con
+`DATABASE_URL`, usuarios, sesiones, procesos, checkpoints, informes,
+entrevistas y grabaciones se guardan en PostgreSQL. Sin esa variable, para
+desarrollo local se usa SQLite (`APP_DB` y `CHECKPOINT_DB`).
 
 Cada proceso pertenece al usuario que lo inicio: nadie puede ver ni
-continuar el proceso de otra cuenta. Al descargar el resumen en Word, el
+continuar el proceso de otra cuenta. Los procesos se pueden abrir desde
+«Mis procesos guardados»; las selecciones, descartes y notas de revisión se
+guardan mientras se trabaja. Al descargar el resumen en Word, el
 informe (puesto, candidatos seleccionados, notas y resultado) queda
 guardado automaticamente y se puede consultar, volver a descargar o
 eliminar desde «Mis informes guardados» en el panel.
@@ -53,14 +56,18 @@ práctica orientativa, no una evaluación validada ni una decisión de contratac
 
 Se requiere una cuenta y un proveedor de IA configurado. El puesto, habilidades
 y respuestas se envían a ese proveedor; evitá cargar datos sensibles. La
-conversación y el informe permanecen solo en la página y se pierden al recargarla.
-No se crean invitaciones, informes guardados ni vínculos con procesos o CVs.
+conversación, los borradores, el informe y las grabaciones se guardan por
+usuario y se pueden abrir o eliminar desde «Mis entrevistas guardadas».
+Los borradores se guardan mientras se escribe; esperá a que termine el guardado
+antes de cerrar la página. No se crean invitaciones ni vínculos con procesos o CVs.
 Podés escribir o usar el dictado si tu navegador lo admite; el reconocimiento
 puede enviar audio al proveedor del navegador y requiere permiso de micrófono
-y un contexto seguro (HTTPS o localhost). El botón para escuchar utiliza las
-voces disponibles en el dispositivo: no clona ni utiliza `voz\sofiavoice.mp3`.
-Para utilizar ese audio como clon sería necesaria una integración adicional con
-un servicio compatible y autorización para utilizar la voz.
+y un contexto seguro (HTTPS o localhost). «Grabar respuesta» es independiente
+del dictado: al detener la grabación se almacena el audio en la base de datos
+(hasta 10 MB por grabación); el botón indica si falla y permite reintentar.
+Solo grabá con conocimiento y consentimiento de la persona participante.
+El botón para escuchar utiliza las voces disponibles en el dispositivo y no
+clona ni utiliza `voz\sofiavoice.mp3`.
 
 ## Instalación
 
@@ -91,14 +98,27 @@ como builder. `railpack.json` define el arranque de FastAPI con:
 
     python -m uvicorn api:app --host 0.0.0.0 --port $PORT
 
-Railway proporciona `PORT`. No uses `--reload` en producción ni varios workers:
-el estado de los procesos activos se mantiene en memoria.
+Railway proporciona `PORT`. No uses `--reload`, varios workers ni varias
+réplicas: la ejecución de cada proceso activo se mantiene en memoria.
 Si configuraste un Start Command manual en Railway, borralo para usar el del
 repositorio o reemplazalo por el comando anterior.
 
-En Variables, configurá `PROVIDER`, `MODEL` y la clave del proveedor elegido
-(ver la sección siguiente). Subí estos cambios al repositorio conectado y
-volvé a desplegar. Generá un dominio público y abrí `/panel`.
+1. En el proyecto Railway, agregá un servicio **PostgreSQL** desde **+ New**.
+2. En las variables del servicio de la aplicación, agregá `DATABASE_URL` como
+   referencia al servicio de base de datos, por ejemplo
+   `${{Postgres.DATABASE_URL}}` si el servicio se llama `Postgres`. Usá la URL
+   privada de Railway; no publiques la contraseña ni la compartas por chat.
+3. Configurá `PROVIDER`, `MODEL` y la clave del proveedor elegido (ver la
+   sección siguiente). Subí estos cambios al repositorio conectado y volvé a
+   desplegar. Generá un dominio público y abrí `/panel`.
+4. La base PostgreSQL comienza vacía: registrá una cuenta nueva. No se
+   importan ni eliminan los datos SQLite anteriores automáticamente.
+
+La aplicación crea las tablas y los checkpoints al iniciar o al utilizar el
+grafo. En Railway, si falta `DATABASE_URL`, falla explícitamente al arrancar
+en vez de guardar datos en el disco efímero. Activá copias de seguridad de
+PostgreSQL y revisá sus costos y la capacidad del volumen, especialmente
+porque las grabaciones ocupan espacio.
 
 Si una etapa no termina, abrí **Deploy Logs** del servicio y buscá `Proceso`
 o el ID que muestra el panel. El servidor registra el inicio, la duración y
@@ -106,12 +126,10 @@ el tipo de fallo de cada etapa, sin incluir CVs ni claves. Las solicitudes
 al modelo tienen un timeout de 120 segundos y se reintentan ante timeouts
 o límites de velocidad transitorios (ver la sección anterior).
 
-El disco del contenedor es efímero. Para conservar los checkpoints entre
-despliegues, montá un volumen, por ejemplo en `/data`, y configurá
-`CHECKPOINT_DB=/data/checkpoints_reclutador.sqlite` y
-`APP_DB=/data/reclutador.sqlite` (esta última conserva usuarios, sesiones e
-informes guardados). Esto conserva los checkpoints e informes, pero no
-recupera los procesos activos en memoria tras un reinicio.
+Los procesos pausados o finalizados se pueden volver a abrir después de un
+reinicio. Si el servidor se reinicia mientras una etapa está ejecutándose,
+esa etapa se marca como interrumpida y debe iniciarse un proceso nuevo; no se
+reanuda automáticamente.
 
 ## Deteccion de FastAPI en Vercel
 `pyproject.toml` declara `api:app` como entrypoint para evitar el error
@@ -197,8 +215,8 @@ contiene índices de los CVs cargados (el primero es 0); también puede estar va
 ## Notas
 - PDFs escaneados (sin capa de texto) dan error 400 con mensaje claro.
 - Maximo 15 CVs por proceso (POST /procesos devuelve 400 si se supera).
-- Persistencia en checkpoints_reclutador.sqlite por thread_id; las fichas
-  de evaluacion de cada CV tambien quedan checkpointeadas.
+- Checkpoints por thread_id en PostgreSQL o SQLite local; las fichas
+  de evaluacion de cada CV tambien quedan guardadas.
 - Si OpenAI informa que no hay créditos, revisá la facturación de la cuenta
   utilizada por `OPENAI_API_KEY` y reiniciá el proceso desde el panel.
   Los CVs y la configuración permanecen cargados al volver a editar.

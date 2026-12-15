@@ -21,7 +21,7 @@ GET  /informes              informes guardados del usuario
 GET  /informes/{id}/docx    regenera el .docx de un informe guardado
 DELETE /informes/{id}       elimina un informe guardado
 """
-import os, io, asyncio, unicodedata, uuid, logging, re
+import os, io, asyncio, unicodedata, uuid, logging, re, json
 from contextlib import asynccontextmanager
 from html import escape
 from pathlib import Path
@@ -30,7 +30,7 @@ from zipfile import ZIP_DEFLATED, ZipFile
 from dotenv import load_dotenv
 load_dotenv()
 
-from fastapi import Depends, FastAPI, HTTPException, Request, UploadFile, File
+from fastapi import Depends, FastAPI, Form, HTTPException, Request, UploadFile, File
 from fastapi.responses import HTMLResponse, RedirectResponse, Response
 from pydantic import BaseModel, Field, StrictInt, StringConstraints
 from typing import Annotated, Literal
@@ -61,6 +61,7 @@ class Credenciales(BaseModel):
 def _set_cookie_sesion(response: Response, token: str):
     response.set_cookie(
         "sesion", token, httponly=True, samesite="lax",
+        secure=bool(os.getenv("RAILWAY_ENVIRONMENT_ID")),
         max_age=auth.SESION_DIAS * 24 * 3600)
 
 def usuario_actual(request: Request) -> dict:
@@ -101,6 +102,8 @@ def _run_background(graph, *args, proc, pid: str, fase: str):
     """Ejecuta graph.invoke en un hilo sin bloquear la respuesta HTTP."""
     proc["running"] = True
     proc.pop("error", None)
+    if proc.get("persistido"):
+        _guardar_estado_proceso(pid, "trabajando", None)
     inicio = monotonic()
     log.info("Proceso %s: inicio de %s", pid, fase)
 
@@ -153,6 +156,13 @@ def _run_background(graph, *args, proc, pid: str, fase: str):
             else:
                 log.info("Proceso %s: terminó %s en %.1f s", pid, fase, duracion)
         finally:
+            if proc.get("persistido"):
+                try:
+                    _guardar_estado_proceso(pid, "error" if proc.get("error") else "listo",
+                                            proc.get("error"))
+                except Exception:
+                    log.exception("No se pudo guardar el estado del proceso %s", pid)
+                    proc["error"] = "No se pudo guardar el estado del proceso. Revisá el registro del servidor."
             proc["running"] = False
     fut = asyncio.get_running_loop().run_in_executor(
         None, lambda: graph.invoke(*args))
@@ -391,6 +401,104 @@ class InformeSimulacion(BaseModel):
     resumen: str = Field(min_length=1, max_length=2000)
     criterios: list[CriterioSimulacion] = Field(min_length=2, max_length=5)
 
+class SimulacionGuardada(BaseModel):
+    datos: Simulacion
+    pregunta_actual: Annotated[str, StringConstraints(max_length=1500)] = ""
+    borrador: Annotated[str, StringConstraints(max_length=4000)] = ""
+    informe: InformeSimulacion | None = None
+
+class ActualizarSimulacion(SimulacionGuardada):
+    version: int = Field(ge=1)
+
+@app.post("/simulaciones", status_code=201)
+def crear_simulacion(body: SimulacionGuardada, usuario: dict = Depends(usuario_actual)):
+    if body.datos.turnos or body.pregunta_actual or body.borrador or body.informe:
+        raise HTTPException(400, "La simulación debe comenzar vacía.")
+    sid = str(uuid.uuid4())
+    ahora = auth._ahora().isoformat()
+    with auth.db.transaction() as conn:
+        conn.execute(
+            "INSERT INTO simulaciones(id, usuario_id, datos, version, creado_en, actualizado_en) VALUES (?,?,?,?,?,?)",
+            (sid, usuario["id"], body.model_dump_json(), 1, ahora, ahora))
+    return {"id": sid, "version": 1}
+
+@app.get("/simulaciones")
+def listar_simulaciones(usuario: dict = Depends(usuario_actual)):
+    with auth.db.transaction() as conn:
+        rows = conn.execute(
+            "SELECT id, datos, actualizado_en FROM simulaciones WHERE usuario_id = ? ORDER BY actualizado_en DESC",
+            (usuario["id"],)).fetchall()
+    return {"simulaciones": [
+        {"id": r[0], "puesto": json.loads(r[1])["datos"]["puesto"],
+         "actualizado_en": r[2]} for r in rows]}
+
+@app.get("/simulaciones/{sid}")
+def obtener_simulacion(sid: str, usuario: dict = Depends(usuario_actual)):
+    with auth.db.transaction() as conn:
+        row = conn.execute(
+            "SELECT datos, version FROM simulaciones WHERE id = ? AND usuario_id = ?",
+            (sid, usuario["id"])).fetchone()
+        if not row:
+            raise HTTPException(404, "Simulación no encontrada.")
+        audios = conn.execute(
+            "SELECT id, turno FROM grabaciones WHERE simulacion_id = ? ORDER BY id", (sid,)).fetchall()
+    return {"id": sid, "version": row[1], **json.loads(row[0]),
+            "grabaciones": [{"id": a[0], "turno": a[1]} for a in audios]}
+
+@app.put("/simulaciones/{sid}")
+def actualizar_simulacion(sid: str, body: ActualizarSimulacion, usuario: dict = Depends(usuario_actual)):
+    snapshot = SimulacionGuardada(datos=body.datos, pregunta_actual=body.pregunta_actual,
+                                 borrador=body.borrador, informe=body.informe)
+    with auth.db.transaction() as conn:
+        result = conn.execute(
+            "UPDATE simulaciones SET datos = ?, version = version + 1, actualizado_en = ? "
+            "WHERE id = ? AND usuario_id = ? AND version = ?",
+            (snapshot.model_dump_json(), auth._ahora().isoformat(), sid, usuario["id"], body.version))
+        if result.rowcount != 1:
+            exists = conn.execute("SELECT id FROM simulaciones WHERE id = ? AND usuario_id = ?",
+                                  (sid, usuario["id"])).fetchone()
+            raise HTTPException(409 if exists else 404,
+                                "La simulación cambió en otra ventana. Volvé a abrirla." if exists else "Simulación no encontrada.")
+    return {"version": body.version + 1}
+
+@app.delete("/simulaciones/{sid}", status_code=204)
+def borrar_simulacion(sid: str, usuario: dict = Depends(usuario_actual)):
+    with auth.db.transaction() as conn:
+        result = conn.execute("DELETE FROM simulaciones WHERE id = ? AND usuario_id = ?", (sid, usuario["id"]))
+        if result.rowcount != 1:
+            raise HTTPException(404, "Simulación no encontrada.")
+    return Response(status_code=204)
+
+MAX_AUDIO = 10 * 1024 * 1024
+@app.post("/simulaciones/{sid}/grabaciones", status_code=201)
+async def guardar_grabacion(sid: str, turno: int = Form(...), archivo: UploadFile = File(...),
+                            usuario: dict = Depends(usuario_actual)):
+    if not 1 <= turno <= 4 or archivo.content_type not in {"audio/webm", "audio/ogg", "audio/mp4", "audio/wav"}:
+        raise HTTPException(400, "Formato de audio o número de pregunta no admitido.")
+    contenido = await archivo.read(MAX_AUDIO + 1)
+    if not contenido or len(contenido) > MAX_AUDIO:
+        raise HTTPException(413, "La grabación está vacía o supera los 10 MB.")
+    with auth.db.transaction() as conn:
+        if not conn.execute("SELECT id FROM simulaciones WHERE id = ? AND usuario_id = ?",
+                            (sid, usuario["id"])).fetchone():
+            raise HTTPException(404, "Simulación no encontrada.")
+        row = conn.execute(
+            "INSERT INTO grabaciones(simulacion_id, turno, tipo, contenido, creado_en) VALUES (?,?,?,?,?) RETURNING id",
+            (sid, turno, archivo.content_type, contenido, auth._ahora().isoformat())).fetchone()
+    return {"id": row[0], "turno": turno}
+
+@app.get("/simulaciones/{sid}/grabaciones/{audio_id}")
+def obtener_grabacion(sid: str, audio_id: int, usuario: dict = Depends(usuario_actual)):
+    with auth.db.transaction() as conn:
+        row = conn.execute(
+            "SELECT g.tipo, g.contenido FROM grabaciones g JOIN simulaciones s ON s.id = g.simulacion_id "
+            "WHERE g.id = ? AND s.id = ? AND s.usuario_id = ?",
+            (audio_id, sid, usuario["id"])).fetchone()
+    if not row:
+        raise HTTPException(404, "Grabación no encontrada.")
+    return Response(bytes(row[1]), media_type=row[0],
+                    headers={"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff"})
+
 def _simular_con_modelo(body: Simulacion, schema, instruccion: str):
     idioma = "español" if body.idioma == "es" else "inglés"
     sistema = (
@@ -442,6 +550,11 @@ def informe_simulacion(body: Simulacion, usuario: dict = Depends(usuario_actual)
 
 MAX_CVS = 15
 
+def _guardar_estado_proceso(pid: str, estado: str, error: str | None):
+    with auth.db.transaction() as conn:
+        conn.execute("UPDATE procesos_guardados SET estado = ?, error = ? WHERE pid = ?",
+                     (estado, error, pid))
+
 @app.post("/procesos")
 async def crear_proceso(body: NuevoProceso, usuario: dict = Depends(usuario_actual)):
     if not body.cvs:
@@ -457,12 +570,19 @@ async def crear_proceso(body: NuevoProceso, usuario: dict = Depends(usuario_actu
     }
     graph = build_graph(cfg)
     config = {"configurable": {"thread_id": str(uuid.uuid4())}}
-    pid = config["configurable"]["thread_id"][:8]
+    pid = config["configurable"]["thread_id"]
     PROCESOS[pid] = {"graph": graph, "config": config, "puesto": body.puesto,
                     "usuario_id": usuario["id"],
-                    "nombres": [cv.nombre for cv in body.cvs]}
+                    "nombres": [cv.nombre for cv in body.cvs], "persistido": True}
     data = {"puesto": body.puesto, "caracteristicas": body.caracteristicas,
             "cvs": [c.model_dump() for c in body.cvs]}
+    metadata = {"cfg": cfg, "config": config, "puesto": body.puesto,
+                "nombres": [cv.nombre for cv in body.cvs], "entrada": data}
+    with auth.db.transaction() as conn:
+        conn.execute(
+            "INSERT INTO procesos_guardados(pid, usuario_id, datos, estado, creado_en) VALUES (?,?,?,?,?)",
+            (pid, usuario["id"], json.dumps(metadata, ensure_ascii=False), "trabajando",
+             auth._ahora().isoformat()))
     _run_background(graph, {"messages": [mensaje_inicial(data)],
                             "puesto": body.puesto,
                             "caracteristicas": body.caracteristicas,
@@ -472,9 +592,61 @@ async def crear_proceso(body: NuevoProceso, usuario: dict = Depends(usuario_actu
 
 def _proceso_propio(pid: str, usuario_id: int) -> dict:
     p = PROCESOS.get(pid)
+    if p is None:
+        with auth.db.transaction() as conn:
+            row = conn.execute(
+                "SELECT datos, estado, error FROM procesos_guardados WHERE pid = ? AND usuario_id = ?",
+                (pid, usuario_id)).fetchone()
+        if row:
+            metadata = json.loads(row[0])
+            p = {"graph": build_graph(metadata["cfg"]), "config": metadata["config"],
+                 "puesto": metadata["puesto"], "nombres": metadata["nombres"],
+                 "usuario_id": usuario_id, "persistido": True}
+            if row[1] == "trabajando":
+                p["error"] = "El proceso se interrumpió al reiniciarse el servidor. Iniciá uno nuevo."
+            elif row[1] == "error":
+                p["error"] = row[2] or "El proceso no pudo completarse."
+            PROCESOS[pid] = p
     if not p or p.get("usuario_id") != usuario_id:
         raise HTTPException(404, "pid no encontrado")
     return p
+
+@app.get("/procesos")
+def listar_procesos(usuario: dict = Depends(usuario_actual)):
+    with auth.db.transaction() as conn:
+        rows = conn.execute(
+            "SELECT pid, datos, estado, creado_en FROM procesos_guardados WHERE usuario_id = ? ORDER BY creado_en DESC",
+            (usuario["id"],)).fetchall()
+    return {"procesos": [{"pid": r[0], "puesto": json.loads(r[1])["puesto"],
+                           "nombres": json.loads(r[1])["nombres"],
+                           "estado": r[2], "creado_en": r[3]} for r in rows]}
+
+class RevisionProceso(BaseModel):
+    seleccion: list[StrictInt] = Field(default_factory=list, max_length=MAX_CVS)
+    descartados: list[StrictInt] = Field(default_factory=list, max_length=MAX_CVS)
+    notas: str = ""
+
+@app.get("/procesos/{pid}/revision", response_model=RevisionProceso)
+def obtener_revision_proceso(pid: str, usuario: dict = Depends(usuario_actual)):
+    _proceso_propio(pid, usuario["id"])
+    with auth.db.transaction() as conn:
+        row = conn.execute("SELECT datos FROM procesos_revision WHERE pid = ?", (pid,)).fetchone()
+    return RevisionProceso.model_validate_json(row[0]) if row else RevisionProceso()
+
+@app.put("/procesos/{pid}/revision", response_model=RevisionProceso)
+def guardar_revision_proceso(pid: str, body: RevisionProceso, usuario: dict = Depends(usuario_actual)):
+    proceso = _proceso_propio(pid, usuario["id"])
+    seleccion, descartados = body.seleccion, body.descartados
+    if (len(set(seleccion)) != len(seleccion) or len(set(descartados)) != len(descartados)
+            or set(seleccion) & set(descartados)
+            or any(i < 0 or i >= len(proceso["nombres"]) for i in seleccion + descartados)):
+        raise HTTPException(400, "La revisión contiene candidatos inválidos.")
+    with auth.db.transaction() as conn:
+        conn.execute(
+            "INSERT INTO procesos_revision(pid, datos) VALUES (?,?) "
+            "ON CONFLICT(pid) DO UPDATE SET datos = excluded.datos",
+            (pid, body.model_dump_json()))
+    return body
 
 def _estado_actual(p: dict, pid: str) -> dict:
     if p.get("error"):

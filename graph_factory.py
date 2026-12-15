@@ -30,6 +30,7 @@ from langgraph.graph import StateGraph, MessagesState, START, END
 from langgraph.checkpoint.sqlite import SqliteSaver
 from langgraph.types import Command, interrupt
 import sqlite3
+import threading
 
 load_dotenv()
 
@@ -81,6 +82,29 @@ MAX_AJUSTES = int(os.getenv("MAX_AJUSTES", "2"))
 # Llamadas simultaneas al modelo durante el analisis individual de CVs.
 CONCURRENCIA_ANALISIS = max(1, int(os.getenv("CONCURRENCIA_ANALISIS", "4")))
 CHECKPOINT_DB = os.getenv("CHECKPOINT_DB", "checkpoints_reclutador.sqlite")
+_postgres_checkpointer = None
+_checkpointer_lock = threading.Lock()
+
+def postgres_checkpointer():
+    global _postgres_checkpointer
+    with _checkpointer_lock:
+        if _postgres_checkpointer is None:
+            from langgraph.checkpoint.postgres import PostgresSaver
+            from psycopg.rows import dict_row
+            from psycopg_pool import ConnectionPool
+            pool = ConnectionPool(
+                os.environ["DATABASE_URL"], min_size=1, max_size=8,
+                kwargs={"autocommit": True, "prepare_threshold": 0, "row_factory": dict_row},
+                open=True)
+            pool.wait()
+            checkpointer = PostgresSaver(pool)
+            try:
+                checkpointer.setup()
+            except Exception:
+                pool.close()
+                raise
+            _postgres_checkpointer = checkpointer
+        return _postgres_checkpointer
 
 class RouteDecision(BaseModel):
     next: Literal["reclutador", "entrevistador", "FINALIZAR"]
@@ -265,6 +289,8 @@ def build_graph(cfg: dict):
     g.add_conditional_edges("supervisor",
                             lambda s: s["next"] if s["next"] in members else END)
 
+    if os.getenv("DATABASE_URL", "").strip():
+        return g.compile(checkpointer=postgres_checkpointer())
     conn = sqlite3.connect(CHECKPOINT_DB, check_same_thread=False)
     return g.compile(checkpointer=SqliteSaver(conn))
 
