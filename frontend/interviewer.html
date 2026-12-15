@@ -1,0 +1,241 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Simulador de entrevistas | Sofía</title>
+<style>
+  :root { color-scheme: dark; font-family: Inter, system-ui, sans-serif; background: #080a0b; color: #f0f1eb; }
+  * { box-sizing: border-box; }
+  body { margin: 0; line-height: 1.55; overflow-wrap: break-word; }
+  a { color: inherit; }
+  :focus-visible { outline: 3px solid #c8fa88; outline-offset: 3px; }
+  .shell { max-width: 1220px; margin: auto; padding: 0 2rem; }
+  header { border-bottom: 1px solid #292f2b; }
+  nav { min-height: 80px; display: flex; align-items: center; justify-content: space-between; gap: 1rem; flex-wrap: wrap; }
+  .brand { text-decoration: none; font-weight: 750; letter-spacing: -.05em; font-size: 1.35rem; }
+  .brand span { color: #c8fa88; }
+  .navlinks { display: flex; flex-wrap: wrap; gap: 1.5rem; align-items: center; font-size: .88rem; color: #c6ccc3; }
+  .navlinks a[aria-current] { color: #c8fa88; }
+  .hero { display: grid; grid-template-columns: 1fr 1fr; gap: 3rem; padding: 5.5rem 0 4rem; align-items: center; }
+  .eyebrow { color: #c8fa88; font-size: .75rem; font-weight: 700; letter-spacing: .16em; text-transform: uppercase; }
+  h1 { font-size: clamp(2.8rem, 6vw, 5.5rem); line-height: 1.02; letter-spacing: -.065em; margin: 1.2rem 0; text-wrap: balance; }
+  h1 span { color: #c8fa88; }
+  .lead { max-width: 34rem; color: #b7c0b5; font-size: 1.08rem; }
+  .pills { display: flex; flex-wrap: wrap; gap: .6rem; margin-top: 2rem; }
+  .pill { border: 1px solid #3a4339; color: #c9d2c5; border-radius: 99px; padding: .5rem .85rem; font-size: .78rem; }
+  .visual { min-height: 330px; border: 1px solid #30392f; background: radial-gradient(circle at 50% 45%, #344c2c, #111a13 48%, #0c100d 75%); display: grid; place-items: center; position: relative; }
+  .visual::before, .visual::after { content: ""; position: absolute; width: 15rem; aspect-ratio: 1; border: 1px solid #a8ed792e; border-radius: 50%; }
+  .visual::after { width: 20rem; max-width: 95%; }
+  .orb { width: 9rem; aspect-ratio: 1; border-radius: 50%; display: grid; place-items: center; background: #c8fa88; color: #182515; font-size: 3rem; font-weight: 700; box-shadow: 0 0 75px #9ff47057; z-index: 1; }
+  .visual.speaking .orb { animation: pulse 1.1s ease-in-out infinite alternate; }
+  .visual-label { position: absolute; bottom: 1rem; left: 1.2rem; color: #c5d2c1; font-size: .75rem; letter-spacing: .1em; }
+  @keyframes pulse { to { transform: scale(1.09); box-shadow: 0 0 100px #a4fa8b; } }
+  .workspace { border-top: 1px solid #30372f; padding: 3rem 0 6rem; display: grid; grid-template-columns: minmax(0, .8fr) minmax(0, 1.2fr); gap: 1.5rem; align-items: start; }
+  .card { border: 1px solid #30372f; background: #101512; padding: clamp(1.25rem, 3vw, 2rem); }
+  h2 { font-size: 1.5rem; letter-spacing: -.035em; margin: .4rem 0 1rem; }
+  h3 { margin-bottom: .35rem; }
+  .muted, .hint { color: #aeb9ab; font-size: .88rem; }
+  form { display: grid; gap: 1rem; }
+  label, legend { display: block; font-size: .88rem; font-weight: 650; margin-bottom: .4rem; }
+  fieldset { border: 0; margin: 0; padding: 0; }
+  .languages { display: flex; flex-wrap: wrap; gap: 1.25rem; }
+  .languages label { display: inline-flex; align-items: center; gap: .5rem; min-height: 44px; margin: 0; }
+  input[type="radio"] { accent-color: #c8fa88; }
+  input[type="text"], textarea { width: 100%; background: #090d0a; color: #f4f6f1; border: 1px solid #586254; border-radius: 0; padding: .8rem; font: inherit; min-height: 48px; }
+  textarea { resize: vertical; }
+  button { font: inherit; font-weight: 700; min-height: 48px; padding: .7rem 1rem; cursor: pointer; border: 1px solid #c8fa88; background: #c8fa88; color: #111b0e; }
+  button.secondary { color: #e6eee2; background: transparent; border-color: #566451; }
+  button:disabled { opacity: .5; cursor: not-allowed; }
+  .actions { display: flex; flex-wrap: wrap; gap: .7rem; }
+  .status { color: #d3e6cb; min-height: 1.5em; }
+  .error { color: #ffc0b8; }
+  .question { font-size: clamp(1.25rem, 2vw, 1.65rem); line-height: 1.35; }
+  .history { border-top: 1px solid #30372f; margin-top: 2rem; padding-top: 1rem; }
+  .history p { white-space: pre-wrap; }
+  .report-item { border-top: 1px solid #30372f; padding: 1rem 0; }
+  .score { color: #c8fa88; font-size: 1.5rem; font-weight: 700; }
+  [hidden] { display: none !important; }
+  @media (max-width: 760px) { .shell { padding: 0 1.1rem; } .hero, .workspace { grid-template-columns: 1fr; } .hero { padding: 3rem 0; gap: 2rem; } .visual { min-height: 260px; } .workspace { padding-top: 2rem; } }
+  @media (prefers-reduced-motion: reduce) { .visual.speaking .orb { animation: none; } }
+</style>
+</head>
+<body>
+<header>
+  <div class="shell">
+    <nav aria-label="Navegación principal">
+      <a class="brand" href="/panel">sofía<span>.</span> recruiter</a>
+      <div class="navlinks"><a href="/panel">Panel de reclutamiento</a><a href="/interviewer.html" aria-current="page">Simulador</a></div>
+    </nav>
+  </div>
+</header>
+<main class="shell">
+  <section class="hero">
+    <div>
+      <div class="eyebrow">Práctica inteligente · ES / EN</div>
+      <h1>Una mejor entrevista <span>empieza acá.</span></h1>
+      <p class="lead">Practicá con Sofía, explorá tus habilidades y recibí una devolución basada en tus respuestas.</p>
+      <div class="pills"><span class="pill">01 / Conversación guiada</span><span class="pill">02 / Feedback con evidencia</span><span class="pill">03 / A tu ritmo</span></div>
+    </div>
+    <div class="visual" id="visual" aria-hidden="true"><div class="orb">S</div><div class="visual-label">SOFÍA / INTERVIEW SIMULATOR</div></div>
+  </section>
+  <section class="workspace" aria-label="Simulación">
+    <div class="card">
+      <div class="eyebrow">01 / Preparación</div>
+      <h2>Configurá tu práctica.</h2>
+      <p class="muted">Elegí un puesto y las competencias que querés practicar. Las respuestas se envían al proveedor de IA configurado para generar preguntas y feedback.</p>
+      <form id="setup" method="post" action="/simulacion/pregunta">
+        <fieldset><legend>Idioma de la entrevista</legend><div class="languages">
+          <label><input type="radio" name="idioma" value="es" checked> Español</label>
+          <label><input type="radio" name="idioma" value="en"> English</label>
+        </div></fieldset>
+        <div><label for="puesto">Puesto a practicar</label><input id="puesto" name="puesto" type="text" maxlength="200" required placeholder="Ej. Data Engineer"></div>
+        <div><label for="habilidades">Habilidades y aptitudes a explorar</label><textarea id="habilidades" name="habilidades" rows="4" maxlength="4000" required placeholder="Ej. Python, resolución de problemas y colaboración"></textarea></div>
+        <button type="submit">Comenzar entrevista ↗</button>
+      </form>
+      <p class="hint">Práctica orientativa, no una evaluación validada ni una decisión de contratación. Evitá incluir información sensible.</p>
+    </div>
+    <div class="card">
+      <div class="eyebrow">02 / Sala de entrevista</div>
+      <h2 id="room-title" tabindex="-1">Tu espacio para practicar.</h2>
+      <p id="intro" class="muted">Cuando estés listo, iniciá la entrevista. Sofía te hará cuatro preguntas y luego preparará tu devolución.</p>
+      <p id="status" class="status" role="status" aria-live="polite"></p>
+      <div id="room" hidden>
+        <p id="progress" class="eyebrow"></p>
+        <p id="question" class="question"></p>
+        <div class="actions"><button id="speak" class="secondary" type="button">Escuchar pregunta</button></div>
+        <form id="answer-form" action="/simulacion/pregunta" method="post">
+          <div><label for="answer">Tu respuesta</label><textarea id="answer" name="respuesta" rows="5" maxlength="4000" required></textarea></div>
+          <div class="actions"><button id="mic" class="secondary" type="button">Dictar respuesta</button><button type="submit">Enviar respuesta ↗</button></div>
+          <p class="hint">El dictado depende del navegador y puede enviar audio a su proveedor de reconocimiento. También podés escribir tu respuesta.</p>
+        </form>
+      </div>
+      <button id="retry" class="secondary" type="button" hidden>Reintentar</button>
+      <section id="report" hidden><div class="eyebrow">03 / Tu devolución</div><h2 tabindex="-1" id="report-title">Un paso más cerca.</h2><p id="summary"></p><div id="criteria"></div><p class="hint">Puntajes orientativos de esta práctica; no miden el potencial de una persona ni deben utilizarse para decidir contrataciones.</p></section>
+      <section class="history" id="history" hidden><h3>Conversación</h3><div id="turns"></div></section>
+    </div>
+  </section>
+</main>
+<script>
+(() => {
+  const $ = id => document.getElementById(id);
+  const setup = $("setup"), answerForm = $("answer-form"), answer = $("answer");
+  let data = null, currentQuestion = "", busy = false, recognition = null;
+  const synth = window.speechSynthesis;
+  const Recognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+  if (!Recognition) { $("mic").disabled = true; $("mic").textContent = "Dictado no disponible"; }
+  if (!synth || !window.SpeechSynthesisUtterance) { $("speak").disabled = true; $("speak").textContent = "Voz no disponible"; }
+
+  function status(text, error = false) { $("status").textContent = text; $("status").classList.toggle("error", error); }
+  function stopVoice() {
+    if (synth) synth.cancel();
+    $("visual").classList.remove("speaking");
+    if (recognition) { recognition.abort(); recognition = null; }
+    $("mic").textContent = Recognition ? "Dictar respuesta" : "Dictado no disponible";
+  }
+  function addText(parent, tag, text, className) {
+    const node = document.createElement(tag); node.textContent = text;
+    if (className) node.className = className;
+    parent.appendChild(node);
+    return node;
+  }
+  function renderHistory() {
+    $("history").hidden = !data.turnos.length;
+    $("turns").lang = data.idioma;
+    $("turns").replaceChildren();
+    data.turnos.forEach((turn, i) => {
+      const item = document.createElement("div");
+      addText(item, "h3", `${i + 1}. ${turn.pregunta}`);
+      addText(item, "p", turn.respuesta);
+      $("turns").appendChild(item);
+    });
+  }
+  async function next() {
+    if (busy) return;
+    busy = true; $("retry").hidden = true; $("room").hidden = true;
+    status(data.turnos.length === 4 ? "Preparando devolución…" : "Preparando pregunta…");
+    const reporting = data.turnos.length === 4;
+    try {
+      const response = await fetch(reporting ? "/simulacion/informe" : "/simulacion/pregunta", {
+        method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(data)
+      });
+      if (!response.ok) {
+        const error = await response.json().catch(() => ({}));
+        throw new Error(typeof error.detail === "string" ? error.detail : "No se pudo completar la solicitud.");
+      }
+      const result = await response.json();
+      status("");
+      if (reporting) {
+        $("summary").textContent = result.resumen;
+        $("criteria").replaceChildren();
+        result.criterios.forEach(item => {
+          const section = document.createElement("section"); section.className = "report-item";
+          addText(section, "h3", item.criterio);
+          addText(section, "div", item.puntaje === null ? (data.idioma === "en" ? "Insufficient evidence" : "Evidencia insuficiente") : `${item.puntaje} / 10`, "score");
+          addText(section, "p", `${data.idioma === "en" ? "Evidence" : "Evidencia"}: ${item.evidencia}`);
+          addText(section, "p", `${data.idioma === "en" ? "Suggestion" : "Sugerencia"}: ${item.sugerencia}`);
+          $("criteria").appendChild(section);
+        });
+        $("summary").lang = data.idioma; $("criteria").lang = data.idioma;
+        $("report").hidden = false; $("report-title").focus();
+      } else {
+        currentQuestion = result.pregunta;
+        $("question").lang = data.idioma; $("question").textContent = currentQuestion;
+        $("progress").textContent = `PREGUNTA ${data.turnos.length + 1} / 4`;
+        $("room").hidden = false; answer.focus();
+      }
+    } catch (error) {
+      status(error.message || "Error de conexión. Volvé a intentar.", true);
+      $("retry").hidden = false;
+    } finally { busy = false; }
+  }
+  setup.addEventListener("submit", event => {
+    event.preventDefault();
+    if (busy) return;
+    stopVoice();
+    const fields = new FormData(setup);
+    data = { idioma: fields.get("idioma"), puesto: fields.get("puesto").trim(), habilidades: fields.get("habilidades").trim(), turnos: [] };
+    if (!data.puesto || !data.habilidades) { status("Completá el puesto y las habilidades.", true); return; }
+    $("report").hidden = true; $("intro").hidden = true; answer.value = ""; renderHistory();
+    next();
+  });
+  answerForm.addEventListener("submit", event => {
+    event.preventDefault();
+    const text = answer.value.trim();
+    if (!text || busy) { if (!text) status("Escribí o dictá una respuesta.", true); return; }
+    stopVoice();
+    data.turnos.push({ pregunta: currentQuestion, respuesta: text });
+    answer.value = ""; renderHistory(); next();
+  });
+  $("retry").addEventListener("click", next);
+  $("speak").addEventListener("click", () => {
+    if (!synth || !currentQuestion) return;
+    synth.cancel();
+    const utterance = new SpeechSynthesisUtterance(currentQuestion);
+    utterance.lang = data.idioma === "es" ? "es-AR" : "en-US";
+    utterance.onstart = () => $("visual").classList.add("speaking");
+    utterance.onend = () => $("visual").classList.remove("speaking");
+    utterance.onerror = event => { $("visual").classList.remove("speaking"); if (event.error !== "interrupted" && event.error !== "canceled") status("No se pudo reproducir la voz del navegador.", true); };
+    synth.speak(utterance);
+  });
+  $("mic").addEventListener("click", () => {
+    if (!Recognition) return;
+    if (recognition) { recognition.stop(); return; }
+    recognition = new Recognition();
+    const active = recognition;
+    active.lang = data.idioma === "es" ? "es-AR" : "en-US";
+    active.onresult = event => {
+      if (recognition !== active) return;
+      const text = Array.from(event.results, result => result[0].transcript).join(" ");
+      answer.value = [answer.value.trim(), text].filter(Boolean).join(" ");
+    };
+    active.onerror = event => { if (event.error !== "aborted") status("No se pudo usar el micrófono: " + event.error, true); };
+    active.onend = () => { if (recognition === active) recognition = null; $("mic").textContent = "Dictar respuesta"; };
+    try { active.start(); $("mic").textContent = "Detener dictado"; }
+    catch (error) { recognition = null; status("No se pudo iniciar el dictado.", true); }
+  });
+  window.addEventListener("pagehide", stopVoice);
+})();
+</script>
+</body>
+</html>

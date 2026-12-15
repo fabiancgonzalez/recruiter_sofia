@@ -57,6 +57,62 @@ class PanelTests(unittest.TestCase):
         self.assertIn('>Escribi &lt;b&gt;HTML&lt;/b&gt; &amp; texto.</textarea>', response.text)
 
 
+class SimulacionTests(unittest.TestCase):
+    def setUp(self):
+        api.auth.init_db(":memory:")
+        _, token = usuario_con_sesion()
+        self.client = TestClient(api.app)
+        self.client.cookies.set("sesion", token)
+        self.body = {"idioma": "en", "puesto": "Data Engineer",
+                     "habilidades": "Python and collaboration", "turnos": []}
+
+    def test_pagina_y_api_requieren_sesion(self):
+        sin_sesion = TestClient(api.app)
+        self.assertEqual(sin_sesion.get("/interviewer.html", follow_redirects=False).status_code, 307)
+        self.assertEqual(sin_sesion.post("/simulacion/pregunta", json=self.body).status_code, 401)
+        self.assertIn("/interviewer.html", self.client.get("/panel").text)
+        self.assertEqual(self.client.get("/interviewer.html").status_code, 200)
+
+    def test_pregunta_incluye_idioma_y_contexto_anterior(self):
+        self.body["turnos"] = [{"pregunta": "First question?", "respuesta": "My answer"}]
+        respuesta = api.PreguntaSimulacion(pregunta="What did you learn?")
+        with patch("api.model") as mock_model:
+            structured = mock_model.with_structured_output
+            structured.return_value.invoke.return_value = respuesta
+            result = self.client.post("/simulacion/pregunta", json=self.body)
+        self.assertEqual(result.json(), {"pregunta": "What did you learn?"})
+        mensajes = structured.return_value.invoke.call_args.args[0]
+        self.assertIn("inglés", mensajes[0].content)
+        self.assertIn("My answer", mensajes[1].content)
+
+    def test_limites_informe_y_evidencia_insuficiente(self):
+        self.assertEqual(self.client.post("/simulacion/informe", json=self.body).status_code, 400)
+        self.body["turnos"] = [{"pregunta": f"Q{i}?", "respuesta": "Answer"} for i in range(4)]
+        informe = api.InformeSimulacion(resumen="Practice feedback", criterios=[
+            api.CriterioSimulacion(criterio="Python", puntaje=8, evidencia="Answer", sugerencia="Add detail"),
+            api.CriterioSimulacion(criterio="Teamwork", puntaje=None, evidencia="Not discussed", sugerencia="Provide an example"),
+        ])
+        with patch("api.model") as mock_model:
+            structured = mock_model.with_structured_output
+            structured.return_value.invoke.return_value = informe
+            result = self.client.post("/simulacion/informe", json=self.body)
+        self.assertEqual(result.status_code, 200)
+        self.assertIsNone(result.json()["criterios"][1]["puntaje"])
+        self.assertEqual(self.client.post("/simulacion/pregunta", json=self.body).status_code, 400)
+        self.body["turnos"].append({"pregunta": "Extra?", "respuesta": "Answer"})
+        self.assertEqual(self.client.post("/simulacion/informe", json=self.body).status_code, 422)
+
+    def test_datos_invalidos_y_fallo_del_proveedor(self):
+        self.assertEqual(self.client.post("/simulacion/pregunta", json={**self.body, "puesto": "  "}).status_code, 422)
+        with patch("api.model") as mock_model:
+            mock_model.with_structured_output.side_effect = ValueError("error")
+            self.assertEqual(self.client.post("/simulacion/pregunta", json=self.body).status_code, 502)
+        with patch("api.model") as mock_model:
+            structured = mock_model.with_structured_output
+            structured.return_value.invoke.return_value = None
+            self.assertEqual(self.client.post("/simulacion/pregunta", json=self.body).status_code, 502)
+
+
 class ResumenTests(unittest.TestCase):
     def setUp(self):
         api.auth.init_db(":memory:")

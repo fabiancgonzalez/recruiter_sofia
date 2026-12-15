@@ -42,6 +42,26 @@ Al abrir `/panel`, los campos se precargan con los valores por defecto de
 `NuevoProceso` en `api.py`. Los cambios del formulario se aplican solo al
 proceso que se inicia con ellos.
 
+## Simulador de entrevistas
+
+Desde el panel, abrí «Simulador de entrevistas» para practicar cuatro preguntas
+en español o inglés sobre un puesto y sus habilidades. El modelo configurado
+genera cada pregunta con el contexto de la conversación y, al finalizar, una
+devolución por criterio con evidencia, sugerencia y puntaje de 0 a 10; si no
+hay evidencia suficiente, el criterio queda sin puntaje. Es una herramienta de
+práctica orientativa, no una evaluación validada ni una decisión de contratación.
+
+Se requiere una cuenta y un proveedor de IA configurado. El puesto, habilidades
+y respuestas se envían a ese proveedor; evitá cargar datos sensibles. La
+conversación y el informe permanecen solo en la página y se pierden al recargarla.
+No se crean invitaciones, informes guardados ni vínculos con procesos o CVs.
+Podés escribir o usar el dictado si tu navegador lo admite; el reconocimiento
+puede enviar audio al proveedor del navegador y requiere permiso de micrófono
+y un contexto seguro (HTTPS o localhost). El botón para escuchar utiliza las
+voces disponibles en el dispositivo: no clona ni utiliza `voz\sofiavoice.mp3`.
+Para utilizar ese audio como clon sería necesaria una integración adicional con
+un servicio compatible y autorización para utilizar la voz.
+
 ## Instalación
 
 Desde la raíz del proyecto, en **Windows (PowerShell)**:
