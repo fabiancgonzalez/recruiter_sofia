@@ -16,6 +16,7 @@ from langchain_core.messages import AIMessage, HumanMessage
 from langgraph.types import Command
 from langchain_openai import ChatOpenAI
 from openai import APITimeoutError, NotFoundError, PermissionDeniedError, RateLimitError
+from pydantic import ValidationError
 
 import api
 import graph_factory
@@ -111,6 +112,45 @@ class SimulacionTests(unittest.TestCase):
             structured = mock_model.with_structured_output
             structured.return_value.invoke.return_value = None
             self.assertEqual(self.client.post("/simulacion/pregunta", json=self.body).status_code, 502)
+
+    def test_informe_reintenta_salida_invalida_sin_registrar_datos(self):
+        self.body["turnos"] = [{"pregunta": f"Q{i}?", "respuesta": "Answer"} for i in range(4)]
+        invalido = {"resumen": "texto privado", "criterios": [
+            {"criterio": "Python", "puntaje": None, "evidencia": None, "sugerencia": "Practicar"},
+            {"criterio": "Equipo", "puntaje": None, "evidencia": "Sin evidencia", "sugerencia": "Practicar"},
+        ]}
+        try:
+            api.InformeSimulacion.model_validate(invalido)
+        except ValidationError as exc:
+            error = exc
+        valido = api.InformeSimulacion.model_validate({
+            **invalido, "criterios": [
+                {**invalido["criterios"][0], "evidencia": "Sin evidencia"},
+                invalido["criterios"][1],
+            ],
+        })
+        with patch("api.model") as mock_model, self.assertLogs("uvicorn.error", level="WARNING") as logs:
+            invoke = mock_model.with_structured_output.return_value.invoke
+            invoke.side_effect = [error, valido]
+            result = self.client.post("/simulacion/informe", json=self.body)
+        self.assertEqual(result.status_code, 200)
+        self.assertIsNone(result.json()["criterios"][0]["puntaje"])
+        self.assertEqual(invoke.call_count, 2)
+        self.assertIn("solo el puntaje puede ser null", invoke.call_args.args[0][0].content)
+        self.assertNotIn("texto privado", "\n".join(logs.output))
+
+    def test_informe_agota_reintentos_de_validacion(self):
+        self.body["turnos"] = [{"pregunta": f"Q{i}?", "respuesta": "Answer"} for i in range(4)]
+        try:
+            api.InformeSimulacion.model_validate({"resumen": "texto privado", "criterios": []})
+        except ValidationError as exc:
+            error = exc
+        with patch("api.model") as mock_model:
+            invoke = mock_model.with_structured_output.return_value.invoke
+            invoke.side_effect = error
+            result = self.client.post("/simulacion/informe", json=self.body)
+        self.assertEqual(result.status_code, 502)
+        self.assertEqual(invoke.call_count, 3)
 
 
 class ResumenTests(unittest.TestCase):

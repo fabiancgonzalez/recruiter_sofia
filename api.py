@@ -32,7 +32,7 @@ load_dotenv()
 
 from fastapi import Depends, FastAPI, Form, HTTPException, Request, UploadFile, File
 from fastapi.responses import HTMLResponse, RedirectResponse, Response
-from pydantic import BaseModel, Field, StrictInt, StringConstraints
+from pydantic import BaseModel, Field, StrictInt, StringConstraints, ValidationError
 from typing import Annotated, Literal
 from openai import APITimeoutError, AuthenticationError, NotFoundError, PermissionDeniedError, RateLimitError
 
@@ -511,10 +511,24 @@ def _simular_con_modelo(body: Simulacion, schema, instruccion: str):
     )
     datos = body.model_dump_json()
     try:
-        resultado = invocar_con_reintentos(
-            lambda: model.with_structured_output(schema, method="function_calling").invoke([
-                SystemMessage(content=sistema), HumanMessage(content=datos),
-            ]), "simulador de entrevistas")
+        estructurado = model.with_structured_output(schema, method="function_calling")
+        for intento in range(3):
+            try:
+                resultado = invocar_con_reintentos(
+                    lambda: estructurado.invoke([
+                        SystemMessage(content=sistema), HumanMessage(content=datos),
+                    ]), "simulador de entrevistas")
+                break
+            except ValidationError as exc:
+                tipos = sorted({error["type"] for error in exc.errors(include_input=False)})
+                log.warning("Simulador: respuesta %s inválida (intento %d/3; tipos: %s)",
+                            schema.__name__, intento + 1, ", ".join(tipos))
+                if intento == 2:
+                    raise
+                sistema += (
+                    " La respuesta anterior no cumplió el esquema. Respetá todos los tipos, "
+                    "campos obligatorios y límites del esquema; solo el puntaje puede ser null."
+                )
         if not isinstance(resultado, schema):
             raise ValueError("El proveedor devolvió una respuesta estructurada inválida")
         return resultado
@@ -546,6 +560,8 @@ def informe_simulacion(body: Simulacion, usuario: dict = Depends(usuario_actual)
         "Evaluá de 2 a 5 habilidades profesionales pertinentes a partir de las respuestas. "
         "Para cada criterio incluí evidencia textual concreta, una sugerencia práctica y un "
         "puntaje entero de 0 a 10; si no hay evidencia suficiente, usá null y explicalo. "
+        "Los campos resumen, criterio, evidencia y sugerencia deben ser textos no vacíos, "
+        "nunca null; si falta evidencia, indicá eso en el texto de evidencia. "
         "No inventes evidencia ni deduzcas aptitudes no observadas. No recomiendes contratar o descartar.")
 
 MAX_CVS = 15
