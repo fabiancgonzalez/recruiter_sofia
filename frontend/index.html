@@ -9,82 +9,86 @@
 
   /* ============ TEMA OSCURO (default) ============ */
   :root, [data-theme="dark"] {
-    --bg-1: #0d0b14;
-    --bg-2: #14101f;
-    --bg-radial-1: #1e1633;
-    --bg-radial-2: #1a1428;
-    --bg-radial-3: #1a1024;
-    --text: #ece9f5;
-    --text-muted: #a39db8;
-    --border: #2e2840;
-    --input-bg: #0c0a12;
+    color-scheme: dark;
+    --bg-1: #211819;
+    --bg-2: #302122;
+    --bg-radial-1: #553637;
+    --bg-radial-2: #463032;
+    --bg-radial-3: #3e2d29;
+    --text: #fbf6f1;
+    --text-muted: #ddc9c4;
+    --border: #755451;
+    --input-bg: #211819;
+    --input-border: #b9928c;
     --surface-rgba: rgba(0,0,0,.2);
     --surface-rgba-2: rgba(0,0,0,.25);
     --hover-row: rgba(255,255,255,.04);
     --shadow: 0 8px 30px rgba(0,0,0,.45);
     --shadow-hover: 0 12px 40px rgba(0,0,0,.55);
-    --pre-bg: #0c0a12;
-    --pre-text: #d6d0e8;
+    --pre-bg: #211819;
+    --pre-text: #f3e3de;
 
-    --card-config: linear-gradient(145deg, #1c1633, #14101f);
-    --card-config-b: #3b2f5e;
-    --card-puesto: linear-gradient(145deg, #2a2012, #16110a);
-    --card-puesto-b: #5e4416;
-    --card-cvs: linear-gradient(145deg, #102a22, #0b1612);
-    --card-cvs-b: #1e5e47;
-    --card-aprobacion: linear-gradient(145deg, #2a1224, #160a13);
-    --card-aprobacion-b: #5e1e44;
-    --card-candidatos: linear-gradient(145deg, #0f2530, #0a1319);
-    --card-candidatos-b: #1e4a5e;
-    --card-final: linear-gradient(145deg, #16271a, #0b1610);
-    --card-final-b: #2a5e2e;
-    --card-inicio: linear-gradient(145deg, #1a1526, #15111e);
+    --card-config: linear-gradient(145deg, #4a3031, #302122);
+    --card-config-b: #755451;
+    --card-puesto: linear-gradient(145deg, #49342f, #302221);
+    --card-puesto-b: #755b4d;
+    --card-cvs: linear-gradient(145deg, #493332, #302221);
+    --card-cvs-b: #755451;
+    --card-aprobacion: linear-gradient(145deg, #4d3033, #302122);
+    --card-aprobacion-b: #805756;
+    --card-candidatos: linear-gradient(145deg, #473332, #302221);
+    --card-candidatos-b: #755451;
+    --card-final: linear-gradient(145deg, #493630, #302221);
+    --card-final-b: #755b4d;
+    --card-inicio: linear-gradient(145deg, #483031, #302122);
 
-    --violeta: #c4b5fd; --violeta-bg: #8b5cf61a;
-    --ambar: #fcd34d;   --ambar-bg: #f59e0b1a;
-    --verde: #6ee7b7;   --verde-bg: #34d3991a;
-    --rosa: #f9a8d4;    --rosa-bg: #f472b61a;
-    --cian: #67e8f9;    --cian-bg: #22d3ee1a;
+    --violeta: #f3d9d3; --violeta-bg: #c4908a33;
+    --ambar: #f2d5b9;   --ambar-bg: #b8926a33;
+    --verde: #f3d9d3;   --verde-bg: #c4908a33;
+    --rosa: #f3d9d3;    --rosa-bg: #c4908a33;
+    --cian: #f3d9d3;    --cian-bg: #c4908a33;
   }
 
   /* ============ TEMA CLARO ============ */
   [data-theme="light"] {
-    --bg-1: #fdf9f3;
-    --bg-2: #f3eefb;
-    --bg-radial-1: #fce7f3;
-    --bg-radial-2: #ede9fe;
-    --bg-radial-3: #fef3c7;
-    --text: #2a2340;
-    --text-muted: #6b6383;
-    --border: #ddd6ec;
+    color-scheme: light;
+    --bg-1: #fbf6f1;
+    --bg-2: #f3e3de;
+    --bg-radial-1: #ebc9c1;
+    --bg-radial-2: #f3e3de;
+    --bg-radial-3: #f1e4d6;
+    --text: #3a2e2e;
+    --text-muted: #6e5b5a;
+    --border: #d6bdb5;
     --input-bg: #ffffff;
+    --input-border: #a27772;
     --surface-rgba: rgba(255,255,255,.7);
     --surface-rgba-2: rgba(255,255,255,.85);
-    --hover-row: rgba(139,92,246,.06);
-    --shadow: 0 6px 24px rgba(80,60,120,.12);
-    --shadow-hover: 0 10px 32px rgba(80,60,120,.18);
-    --pre-bg: #fbf8ff;
-    --pre-text: #3d3555;
+    --hover-row: rgba(110,69,69,.06);
+    --shadow: 0 6px 24px rgba(110,69,69,.12);
+    --shadow-hover: 0 10px 32px rgba(110,69,69,.18);
+    --pre-bg: #fbf6f1;
+    --pre-text: #3a2e2e;
 
-    --card-config: linear-gradient(145deg, #f5f0ff, #ede4ff);
-    --card-config-b: #d6c7f5;
-    --card-puesto: linear-gradient(145deg, #fff8e6, #fdf0d5);
-    --card-puesto-b: #f0d9a0;
-    --card-cvs: linear-gradient(145deg, #eafaf1, #d9f5e6);
-    --card-cvs-b: #a8e0c4;
-    --card-aprobacion: linear-gradient(145deg, #fff0f7, #fde3ef);
-    --card-aprobacion-b: #f3bcd7;
-    --card-candidatos: linear-gradient(145deg, #e8f8fc, #d5eff8);
-    --card-candidatos-b: #a3dcea;
-    --card-final: linear-gradient(145deg, #eefaf0, #ddf5e3);
-    --card-final-b: #a9e0b8;
-    --card-inicio: linear-gradient(145deg, #f8f4ff, #efe9fb);
+    --card-config: linear-gradient(145deg, #fff, #f3e3de);
+    --card-config-b: #d6bdb5;
+    --card-puesto: linear-gradient(145deg, #fff, #f5e9dd);
+    --card-puesto-b: #d6bdb5;
+    --card-cvs: linear-gradient(145deg, #fff, #f8ede8);
+    --card-cvs-b: #d6bdb5;
+    --card-aprobacion: linear-gradient(145deg, #fff, #f3e3de);
+    --card-aprobacion-b: #d6bdb5;
+    --card-candidatos: linear-gradient(145deg, #fff, #f8ede8);
+    --card-candidatos-b: #d6bdb5;
+    --card-final: linear-gradient(145deg, #fff, #f5e9dd);
+    --card-final-b: #d6bdb5;
+    --card-inicio: linear-gradient(145deg, #fff, #f3e3de);
 
-    --violeta: #7c3aed; --violeta-bg: #8b5cf61f;
-    --ambar: #b45309;   --ambar-bg: #f59e0b22;
-    --verde: #047857;   --verde-bg: #34d39922;
-    --rosa: #be185d;    --rosa-bg: #f472b622;
-    --cian: #0e7490;    --cian-bg: #22d3ee22;
+    --violeta: #6e4545; --violeta-bg: #c4908a26;
+    --ambar: #76533c;   --ambar-bg: #b8926a26;
+    --verde: #6e4545;   --verde-bg: #c4908a26;
+    --rosa: #804b48;    --rosa-bg: #c4908a26;
+    --cian: #6e4545;    --cian-bg: #c4908a26;
   }
 
   body {
@@ -144,22 +148,16 @@
     font-size: 10px;
     line-height: 1;
   }
-  [data-theme="light"] .theme-toggle .track { background: #8b5cf6; }
+  [data-theme="light"] .theme-toggle .track { background: #6e4545; }
   [data-theme="light"] .theme-toggle .knob { transform: translateX(20px); }
 
   h1 {
     font-size: 1.9rem;
     font-weight: 800;
-    background: linear-gradient(90deg, #8b5cf6, #f59e0b, #34d399, #f472b6);
-    background-size: 200% auto;
-    -webkit-background-clip: text;
-    background-clip: text;
-    color: transparent;
+    color: var(--violeta);
     margin-bottom: .3rem;
     letter-spacing: -.02em;
-    animation: shimmer 8s linear infinite;
   }
-  @keyframes shimmer { to { background-position: 200% center; } }
   .sub { color: var(--text-muted); font-size: .9rem; margin-bottom: 2.2rem; max-width: 70ch; }
 
   /* ---------- Cards ---------- */
@@ -198,7 +196,7 @@
     transition: background .28s, border-color .28s;
     position: relative;
   }
-  .card-header:hover { background: rgba(139,92,246,.06); }
+  .card-header:hover { background: var(--hover-row); }
   .card-header[aria-expanded="true"] { border-bottom: 1px solid var(--border); }
   .card-header h2 { font-size: 1rem; font-weight: 700; flex: 1; display: flex; align-items: center; gap: .5rem; }
   .card-header .icon {
@@ -273,7 +271,7 @@
     width: 100%;
     padding: .65rem .8rem;
     border-radius: 10px;
-    border: 1px solid var(--border);
+    border: 1px solid var(--input-border);
     background: var(--input-bg);
     color: var(--text);
     font-size: .9rem;
@@ -282,8 +280,12 @@
   }
   input[type=text]:focus, textarea:focus {
     outline: none;
-    border-color: #8b5cf6;
-    box-shadow: 0 0 0 3px #8b5cf633;
+    border-color: var(--violeta);
+    box-shadow: 0 0 0 3px var(--violeta-bg);
+  }
+  input[type=text]:focus-visible, textarea:focus-visible {
+    outline: 2px solid var(--violeta);
+    outline-offset: 2px;
   }
   textarea { resize: vertical; min-height: 80px; }
 
@@ -299,21 +301,21 @@
   button:active { transform: scale(.97); }
   button:disabled { opacity: .4; cursor: not-allowed; }
   .btn-primario {
-    background: linear-gradient(135deg, #8b5cf6, #f472b6);
+    background: linear-gradient(135deg, #8c5552, #6e4545);
     color: #fff;
-    box-shadow: 0 4px 16px #8b5cf644;
+    box-shadow: 0 4px 16px #6e454544;
   }
-  .btn-primario:hover { box-shadow: 0 6px 22px #8b5cf666; filter: brightness(1.08); }
+  .btn-primario:hover { box-shadow: 0 6px 22px #6e454566; filter: brightness(.95); }
   .btn-ok {
-    background: linear-gradient(135deg, #34d399, #22d3ee);
-    color: #062a24;
-    box-shadow: 0 4px 16px #34d39944;
+    background: linear-gradient(135deg, #8c5552, #6e4545);
+    color: #fff;
+    box-shadow: 0 4px 16px #6e454544;
   }
   .btn-ok:hover { filter: brightness(1.08); }
   .btn-no {
-    background: linear-gradient(135deg, #f59e0b, #fb923c);
-    color: #3a1e00;
-    box-shadow: 0 4px 16px #f59e0b44;
+    background: linear-gradient(135deg, #f3e3de, #e4c9be);
+    color: #3a2e2e;
+    box-shadow: 0 4px 16px #6e454533;
   }
   .btn-no:hover { filter: brightness(1.08); }
   .btn-mini {
@@ -336,10 +338,8 @@
     font-size: .75rem; font-weight: 700;
     letter-spacing: .02em;
   }
-  .badge-pausa { background: #f59e0b22; color: #d97706; border: 1px solid #f59e0b55; }
-  [data-theme="dark"] .badge-pausa { color: #fbbf24; }
-  .badge-fin { background: #34d39922; color: #047857; border: 1px solid #34d39955; }
-  [data-theme="dark"] .badge-fin { color: #6ee7b7; }
+  .badge-pausa { background: var(--ambar-bg); color: var(--ambar); border: 1px solid currentColor; }
+  .badge-fin { background: var(--verde-bg); color: var(--verde); border: 1px solid currentColor; }
 
   /* Pre */
   pre {
@@ -480,11 +480,11 @@
   }
 </style>
 </head>
-<body data-theme="dark">
+<body data-theme="light">
 <main>
   <button class="theme-toggle" onclick="toggleTheme()" aria-label="Cambiar tema">
-    <span id="theme-label">Oscuro</span>
-    <span class="track"><span class="knob" id="knob">🌙</span></span>
+    <span id="theme-label">Claro</span>
+    <span class="track"><span class="knob" id="knob">☀️</span></span>
   </button>
   <div class="user-bar">
     <span>👤 <strong id="usuario-actual"></strong></span>

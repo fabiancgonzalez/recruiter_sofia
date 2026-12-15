@@ -5,56 +5,68 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Simulador de entrevistas | Sofía</title>
 <style>
-  :root { color-scheme: dark; font-family: Inter, system-ui, sans-serif; background: #080a0b; color: #f0f1eb; }
+  :root { color-scheme: light; font-family: Inter, system-ui, sans-serif; background: #fbf6f1; color: #3a2e2e; }
   * { box-sizing: border-box; }
-  body { margin: 0; line-height: 1.55; overflow-wrap: break-word; }
+  body { margin: 0; line-height: 1.55; overflow-wrap: break-word; background: radial-gradient(ellipse at 85% 0%, #ebc9c1, transparent 48%), linear-gradient(180deg, #fbf6f1, #f3e3de); }
   a { color: inherit; }
-  :focus-visible { outline: 3px solid #c8fa88; outline-offset: 3px; }
+  :focus-visible { outline: 3px solid #6e4545; outline-offset: 3px; }
   .shell { max-width: 1220px; margin: auto; padding: 0 2rem; }
-  header { border-bottom: 1px solid #292f2b; }
+  header { border-bottom: 1px solid #d6bdb5; }
   nav { min-height: 80px; display: flex; align-items: center; justify-content: space-between; gap: 1rem; flex-wrap: wrap; }
   .brand { text-decoration: none; font-weight: 750; letter-spacing: -.05em; font-size: 1.35rem; }
-  .brand span { color: #c8fa88; }
-  .navlinks { display: flex; flex-wrap: wrap; gap: 1.5rem; align-items: center; font-size: .88rem; color: #c6ccc3; }
-  .navlinks a[aria-current] { color: #c8fa88; }
+  .brand span { color: #9e625e; }
+  .navlinks { display: flex; flex-wrap: wrap; gap: 1.5rem; align-items: center; font-size: .88rem; color: #6e5b5a; }
+  .navlinks a[aria-current] { color: #6e4545; }
   .hero { display: grid; grid-template-columns: 1fr 1fr; gap: 3rem; padding: 5.5rem 0 4rem; align-items: center; }
-  .eyebrow { color: #c8fa88; font-size: .75rem; font-weight: 700; letter-spacing: .16em; text-transform: uppercase; }
+  .eyebrow { color: #804b48; font-size: .75rem; font-weight: 700; letter-spacing: .16em; text-transform: uppercase; }
   h1 { font-size: clamp(2.8rem, 6vw, 5.5rem); line-height: 1.02; letter-spacing: -.065em; margin: 1.2rem 0; text-wrap: balance; }
-  h1 span { color: #c8fa88; }
-  .lead { max-width: 34rem; color: #b7c0b5; font-size: 1.08rem; }
+  h1 span { color: #804b48; }
+  .lead { max-width: 34rem; color: #6e5b5a; font-size: 1.08rem; }
   .pills { display: flex; flex-wrap: wrap; gap: .6rem; margin-top: 2rem; }
-  .pill { border: 1px solid #3a4339; color: #c9d2c5; border-radius: 99px; padding: .5rem .85rem; font-size: .78rem; }
-  .visual { min-height: 330px; border: 1px solid #30392f; background: radial-gradient(circle at 50% 45%, #344c2c, #111a13 48%, #0c100d 75%); display: grid; place-items: center; position: relative; }
-  .visual::before, .visual::after { content: ""; position: absolute; width: 15rem; aspect-ratio: 1; border: 1px solid #a8ed792e; border-radius: 50%; }
+  .pill { border: 1px solid #c4908a; color: #6e4545; border-radius: 99px; padding: .5rem .85rem; font-size: .78rem; }
+  .visual { min-height: 330px; border: 1px solid #c4908a; background: radial-gradient(circle at 50% 45%, #ebc9c1, #a87370 48%, #6e4545 100%); display: grid; place-items: center; position: relative; }
+  .visual::before, .visual::after { content: ""; position: absolute; width: 15rem; aspect-ratio: 1; border: 1px solid #fbf6f180; border-radius: 50%; }
   .visual::after { width: 20rem; max-width: 95%; }
-  .orb { width: 9rem; aspect-ratio: 1; border-radius: 50%; display: grid; place-items: center; background: #c8fa88; color: #182515; font-size: 3rem; font-weight: 700; box-shadow: 0 0 75px #9ff47057; z-index: 1; }
+  .orb { width: 9rem; aspect-ratio: 1; border-radius: 50%; display: grid; place-items: center; background: #fbf6f1; color: #6e4545; font-size: 3rem; font-weight: 700; box-shadow: 0 0 75px #f3e3de99; z-index: 1; }
   .visual.speaking .orb { animation: pulse 1.1s ease-in-out infinite alternate; }
-  .visual-label { position: absolute; bottom: 1rem; left: 1.2rem; color: #c5d2c1; font-size: .75rem; letter-spacing: .1em; }
-  @keyframes pulse { to { transform: scale(1.09); box-shadow: 0 0 100px #a4fa8b; } }
-  .workspace { border-top: 1px solid #30372f; padding: 3rem 0 6rem; display: grid; grid-template-columns: minmax(0, .8fr) minmax(0, 1.2fr); gap: 1.5rem; align-items: start; }
-  .card { border: 1px solid #30372f; background: #101512; padding: clamp(1.25rem, 3vw, 2rem); }
+  .visual-label { position: absolute; bottom: 1rem; left: 1.2rem; color: #fff; font-size: .75rem; letter-spacing: .1em; }
+  @keyframes pulse { to { transform: scale(1.09); box-shadow: 0 0 100px #f3e3de; } }
+  .workspace { border-top: 1px solid #d6bdb5; padding: 3rem 0 6rem; display: grid; grid-template-columns: minmax(0, .8fr) minmax(0, 1.2fr); gap: 1.5rem; align-items: start; }
+  .card { border: 1px solid #d6bdb5; background: linear-gradient(145deg, #fff, #fbf6f1); padding: clamp(1.25rem, 3vw, 2rem); }
   h2 { font-size: 1.5rem; letter-spacing: -.035em; margin: .4rem 0 1rem; }
   h3 { margin-bottom: .35rem; }
-  .muted, .hint { color: #aeb9ab; font-size: .88rem; }
+  .muted, .hint { color: #6e5b5a; font-size: .88rem; }
   form { display: grid; gap: 1rem; }
   label, legend { display: block; font-size: .88rem; font-weight: 650; margin-bottom: .4rem; }
   fieldset { border: 0; margin: 0; padding: 0; }
   .languages { display: flex; flex-wrap: wrap; gap: 1.25rem; }
   .languages label { display: inline-flex; align-items: center; gap: .5rem; min-height: 44px; margin: 0; }
-  input[type="radio"] { accent-color: #c8fa88; }
-  input[type="text"], textarea { width: 100%; background: #090d0a; color: #f4f6f1; border: 1px solid #586254; border-radius: 0; padding: .8rem; font: inherit; min-height: 48px; }
+  input[type="radio"] { accent-color: #6e4545; }
+  @supports not (accent-color: auto) {
+    .languages label { position: relative; }
+    .languages input[type="radio"] { position: absolute; clip-path: inset(50%); overflow: hidden; width: 1px; height: 1px; margin: -1px; padding: 0; border: 0; }
+    .languages span { display: inline-flex; align-items: center; gap: .5rem; }
+    .languages span::before { content: ""; width: 1rem; height: 1rem; border: 2px solid #6e4545; border-radius: 50%; }
+    .languages input:checked + span::before { background: #6e4545; box-shadow: inset 0 0 0 3px #fff; }
+    .languages input:focus-visible + span::before { outline: 3px solid #6e4545; outline-offset: 3px; }
+  }
+  @media (forced-colors: active) {
+    .languages input[type="radio"] { position: static; clip-path: none; width: auto; height: auto; margin: 0; }
+    .languages span::before { display: none; }
+  }
+  input[type="text"], textarea { width: 100%; background: #fff; color: #3a2e2e; border: 1px solid #a27772; border-radius: 0; padding: .8rem; font: inherit; min-height: 48px; }
   textarea { resize: vertical; }
-  button { font: inherit; font-weight: 700; min-height: 48px; padding: .7rem 1rem; cursor: pointer; border: 1px solid #c8fa88; background: #c8fa88; color: #111b0e; }
-  button.secondary { color: #e6eee2; background: transparent; border-color: #566451; }
+  button { font: inherit; font-weight: 700; min-height: 48px; padding: .7rem 1rem; cursor: pointer; border: 1px solid #6e4545; background: #6e4545; color: #fff; }
+  button.secondary { color: #6e4545; background: transparent; border-color: #a27772; }
   button:disabled { opacity: .5; cursor: not-allowed; }
   .actions { display: flex; flex-wrap: wrap; gap: .7rem; }
-  .status { color: #d3e6cb; min-height: 1.5em; }
-  .error { color: #ffc0b8; }
+  .status { color: #6e4545; min-height: 1.5em; }
+  .error { color: #942f2f; }
   .question { font-size: clamp(1.25rem, 2vw, 1.65rem); line-height: 1.35; }
-  .history { border-top: 1px solid #30372f; margin-top: 2rem; padding-top: 1rem; }
+  .history { border-top: 1px solid #d6bdb5; margin-top: 2rem; padding-top: 1rem; }
   .history p { white-space: pre-wrap; }
-  .report-item { border-top: 1px solid #30372f; padding: 1rem 0; }
-  .score { color: #c8fa88; font-size: 1.5rem; font-weight: 700; }
+  .report-item { border-top: 1px solid #d6bdb5; padding: 1rem 0; }
+  .score { color: #6e4545; font-size: 1.5rem; font-weight: 700; }
   [hidden] { display: none !important; }
   @media (max-width: 760px) { .shell { padding: 0 1.1rem; } .hero, .workspace { grid-template-columns: 1fr; } .hero { padding: 3rem 0; gap: 2rem; } .visual { min-height: 260px; } .workspace { padding-top: 2rem; } }
   @media (prefers-reduced-motion: reduce) { .visual.speaking .orb { animation: none; } }
@@ -86,8 +98,8 @@
       <p class="muted">Elegí un puesto y las competencias que querés practicar. Las respuestas se envían al proveedor de IA configurado para generar preguntas y feedback.</p>
       <form id="setup" method="post" action="/simulacion/pregunta">
         <fieldset><legend>Idioma de la entrevista</legend><div class="languages">
-          <label><input type="radio" name="idioma" value="es" checked> Español</label>
-          <label><input type="radio" name="idioma" value="en"> English</label>
+          <label><input type="radio" name="idioma" value="es" checked> <span>Español</span></label>
+          <label><input type="radio" name="idioma" value="en"> <span>English</span></label>
         </div></fieldset>
         <div><label for="puesto">Puesto a practicar</label><input id="puesto" name="puesto" type="text" maxlength="200" required placeholder="Ej. Data Engineer"></div>
         <div><label for="habilidades">Habilidades y aptitudes a explorar</label><textarea id="habilidades" name="habilidades" rows="4" maxlength="4000" required placeholder="Ej. Python, resolución de problemas y colaboración"></textarea></div>

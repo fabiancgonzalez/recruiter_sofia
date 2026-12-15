@@ -7,28 +7,32 @@
 <style>
   * { box-sizing: border-box; margin: 0; padding: 0; }
   :root, [data-theme="dark"] {
-    --bg-1: #0d0b14;
-    --bg-2: #14101f;
-    --bg-radial-1: #1e1633;
-    --bg-radial-3: #1a1024;
-    --text: #ece9f5;
-    --text-muted: #a39db8;
-    --border: #2e2840;
-    --input-bg: #0c0a12;
+    color-scheme: dark;
+    --bg-1: #211819;
+    --bg-2: #302122;
+    --bg-radial-1: #553637;
+    --bg-radial-3: #3e2d29;
+    --text: #fbf6f1;
+    --text-muted: #ddc9c4;
+    --border: #755451;
+    --input-border: #b9928c;
+    --input-bg: #211819;
     --shadow: 0 8px 30px rgba(0,0,0,.45);
-    --violeta: #c4b5fd;
+    --violeta: #f3d9d3;
   }
   [data-theme="light"] {
-    --bg-1: #fdf9f3;
-    --bg-2: #f3eefb;
-    --bg-radial-1: #fce7f3;
-    --bg-radial-3: #fef3c7;
-    --text: #2a2340;
-    --text-muted: #6b6383;
-    --border: #ddd6ec;
+    color-scheme: light;
+    --bg-1: #fbf6f1;
+    --bg-2: #f3e3de;
+    --bg-radial-1: #ebc9c1;
+    --bg-radial-3: #f1e4d6;
+    --text: #3a2e2e;
+    --text-muted: #6e5b5a;
+    --border: #d6bdb5;
+    --input-border: #a27772;
     --input-bg: #ffffff;
-    --shadow: 0 6px 24px rgba(80,60,120,.12);
-    --violeta: #7c3aed;
+    --shadow: 0 6px 24px rgba(110,69,69,.12);
+    --violeta: #6e4545;
   }
   body {
     font-family: 'Inter', system-ui, -apple-system, sans-serif;
@@ -50,11 +54,7 @@
   h1 {
     font-size: 1.7rem;
     font-weight: 800;
-    background: linear-gradient(90deg, #8b5cf6, #f59e0b, #34d399, #f472b6);
-    background-size: 200% auto;
-    -webkit-background-clip: text;
-    background-clip: text;
-    color: transparent;
+    color: var(--violeta);
     margin-bottom: .3rem;
     letter-spacing: -.02em;
   }
@@ -63,11 +63,11 @@
     border-radius: 16px;
     box-shadow: var(--shadow);
     border: 1px solid var(--border);
-    background: linear-gradient(145deg, #1a1526, #15111e);
+    background: linear-gradient(145deg, #483031, #302122);
     padding: 1.5rem;
     animation: fadeIn .45s ease both;
   }
-  [data-theme="light"] .card { background: linear-gradient(145deg, #f8f4ff, #efe9fb); }
+  [data-theme="light"] .card { background: linear-gradient(145deg, #fff, #f3e3de); }
   @keyframes fadeIn { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: translateY(0); } }
   .tabs { display: flex; gap: .5rem; margin-bottom: 1.1rem; }
   .tabs button {
@@ -84,7 +84,7 @@
     transition: all .28s;
   }
   .tabs button.activo {
-    background: linear-gradient(135deg, #8b5cf6, #f472b6);
+    background: linear-gradient(135deg, #8c5552, #6e4545);
     color: #fff;
     border-color: transparent;
   }
@@ -99,7 +99,7 @@
     width: 100%;
     padding: .65rem .8rem;
     border-radius: 10px;
-    border: 1px solid var(--border);
+    border: 1px solid var(--input-border);
     background: var(--input-bg);
     color: var(--text);
     font-size: .9rem;
@@ -108,9 +108,10 @@
   }
   input:focus {
     outline: none;
-    border-color: #8b5cf6;
-    box-shadow: 0 0 0 3px #8b5cf633;
+    border-color: var(--violeta);
+    box-shadow: 0 0 0 3px #c4908a66;
   }
+  input:focus-visible { outline: 2px solid var(--violeta); outline-offset: 2px; }
   .btn-primario {
     width: 100%;
     margin-top: 1.2rem;
@@ -119,14 +120,14 @@
     cursor: pointer;
     font-weight: 600; font-size: .95rem;
     font-family: inherit;
-    background: linear-gradient(135deg, #8b5cf6, #f472b6);
+    background: linear-gradient(135deg, #8c5552, #6e4545);
     color: #fff;
-    box-shadow: 0 4px 16px #8b5cf644;
+    box-shadow: 0 4px 16px #6e454544;
     transition: all .28s;
   }
-  .btn-primario:hover { box-shadow: 0 6px 22px #8b5cf666; filter: brightness(1.08); }
+  .btn-primario:hover { box-shadow: 0 6px 22px #6e454566; filter: brightness(.95); }
   .btn-primario:disabled { opacity: .4; cursor: not-allowed; }
-  .estado { font-size: .85rem; color: #f472b6; margin-top: .7rem; min-height: 1.2em; }
+  .estado { font-size: .85rem; color: var(--violeta); margin-top: .7rem; min-height: 1.2em; }
   .theme-toggle {
     position: fixed; top: 1.25rem; right: 1.25rem;
     display: inline-flex; align-items: center; gap: .5rem;
@@ -137,11 +138,14 @@
     font-size: .85rem; font-weight: 600; font-family: inherit;
     box-shadow: var(--shadow);
   }
+  @media (forced-colors: active) {
+    .tabs button.activo { outline: 2px solid Highlight; outline-offset: -2px; }
+  }
 </style>
 </head>
-<body data-theme="dark">
+<body data-theme="light">
   <button class="theme-toggle" onclick="toggleTheme()" aria-label="Cambiar tema">
-    <span id="theme-label">Oscuro</span> <span id="knob">🌙</span>
+    <span id="theme-label">Claro</span> <span id="knob">☀️</span>
   </button>
   <main>
     <h1>Reclutador multiagente</h1>
